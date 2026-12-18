@@ -46,6 +46,8 @@ modules:
       enabled: true
     lands:
       enabled: true
+    husktowns:
+      enabled: true
   maps:
     bluemap:
       enabled: true

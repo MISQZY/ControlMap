@@ -30,6 +30,7 @@ include(
     "source-skyblock",
     "source-griefprevention",
     "source-lands",
+    "source-husktowns",
     "map-bluemap",
     "map-squaremap",
     "map-pl3xmap",

@@ -9,6 +9,7 @@ groups:
   worldguard: WorldGuard
   griefprevention: GriefPrevention
   lands: Lands
+  husktowns: HuskTowns
   skyblock: SkyBlock
   warps: Варпы
   shops: Магазины игроков
@@ -19,6 +20,7 @@ modules:
   worldguard: WorldGuard
   griefprevention: Приваты (GriefPrevention)
   lands: Земли (Lands)
+  husktowns: Города (HuskTowns)
   skyblock: Острова (SkyBlock)
   warps: Варпы
   shops: Магазины игроков
@@ -339,3 +341,8 @@ lands:
     name: Земли (Lands)
     marker-label: '{name}'
     popup: '<strong>{name}</strong>{{#nation}}<br>Нация: {nation}{{/nation}}<br>Владелец: {owner}<br>Участники: {members}<br>Чанки: {chunks}{{#balance}}<br>Банк: {balance}{{/balance}}'
+husktowns:
+  layer:
+    name: Города (HuskTowns)
+    marker-label: '{name}'
+    popup: '<strong>{name}</strong>{{#bio}}<br>{bio}{{/bio}}<br>Мэр: {mayor}<br>Уровень: {level} · Участники: {members}<br>Чанки: {chunks}{{#money}}<br>Казна: {money}{{/money}}'
