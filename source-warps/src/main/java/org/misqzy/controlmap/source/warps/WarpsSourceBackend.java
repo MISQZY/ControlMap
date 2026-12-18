@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -44,9 +45,12 @@ import org.misqzy.controlmap.core.module.SourceRenderResult;
  * HuskHomes (non-blocking async CompletableFuture + native events), and CMI (time-sliced).
  */
 final class WarpsSourceBackend implements Listener {
+    private static final long COMMAND_DEBOUNCE_NANOS = 500_000_000L;
+
     private final AtomicBoolean dirty = new AtomicBoolean(true);
     private final AtomicBoolean huskHomesInFlight = new AtomicBoolean();
     private final AtomicBoolean huskHomesPendingRescan = new AtomicBoolean();
+    private final AtomicLong lastCommandTriggerNanos = new AtomicLong();
     private volatile List<WarpSnapshot> cachedHuskHomesWarps = List.of();
     private volatile @Nullable SourceContext context;
     private volatile @Nullable WarpsSettings settings;
@@ -66,7 +70,7 @@ final class WarpsSourceBackend implements Listener {
         this.renderer = new WarpsFrameRenderer(loaded);
         if (context.environment().pluginHandle() instanceof Plugin plugin) {
             Bukkit.getPluginManager().registerEvents(this, plugin);
-            registerOptionalHuskHomesEvents(plugin, context.environment().logger());
+            registerOptionalProviderEvents(plugin, context.environment().logger());
         }
         this.dirty.set(true);
         this.active = true;
@@ -111,7 +115,7 @@ final class WarpsSourceBackend implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerCommand(PlayerCommandPreprocessEvent event) {
         if (isWarpMutationCommand(event.getMessage())) {
-            triggerRefresh();
+            triggerDebouncedCommandRefresh();
         }
     }
 
@@ -120,6 +124,15 @@ final class WarpsSourceBackend implements Listener {
         if (isWarpMutationCommand(event.getCommand())) {
             triggerRefresh();
         }
+    }
+
+    private void triggerDebouncedCommandRefresh() {
+        long now = System.nanoTime();
+        long prev = lastCommandTriggerNanos.get();
+        if (now - prev < COMMAND_DEBOUNCE_NANOS || !lastCommandTriggerNanos.compareAndSet(prev, now)) {
+            return;
+        }
+        triggerRefresh();
     }
 
     private void triggerRefresh() {
@@ -149,6 +162,11 @@ final class WarpsSourceBackend implements Listener {
         }
         if (root.equals("cmi") && parts.length >= 2) {
             root = parts[1];
+            if (parts.length < 3) {
+                return false;
+            }
+        } else if (parts.length < 2) {
+            return false;
         }
         return switch (root) {
             case "setwarp", "esetwarp", "delwarp", "edelwarp", "remwarp", "rmwarp",
@@ -158,6 +176,8 @@ final class WarpsSourceBackend implements Listener {
     }
 
     private record EssentialsWarpTask(Object warpsObj, Method getWarp, String name) {}
+
+    private record CmiWarpTask(@Nullable String key, Object cmiWarp) {}
 
     @Nullable CaptureSession beginCapture(boolean includeMapData, boolean fullDue) {
         if (!includeMapData || renderer == null) {
@@ -181,8 +201,8 @@ final class WarpsSourceBackend implements Listener {
             if (item instanceof EssentialsWarpTask essTask) {
                 return mapEssentialsWarp(essTask, worldSnapshot);
             }
-            if (item instanceof Map.Entry<?, ?> entry) {
-                return mapCmiWarp(entry);
+            if (item instanceof CmiWarpTask cmiTask) {
+                return mapCmiWarp(cmiTask.key(), cmiTask.cmiWarp());
             }
             return null;
         }, fullDue);
@@ -232,16 +252,27 @@ final class WarpsSourceBackend implements Listener {
         return Map.copyOf(worlds);
     }
 
-    private void registerOptionalHuskHomesEvents(Plugin plugin, Logger logger) {
-        if (!Bukkit.getPluginManager().isPluginEnabled("HuskHomes")) {
-            return;
+    private void registerOptionalProviderEvents(Plugin plugin, Logger logger) {
+        if (Bukkit.getPluginManager().isPluginEnabled("HuskHomes")) {
+            for (String eventClassName : List.of(
+                    "net.william278.huskhomes.event.WarpCreateEvent",
+                    "net.william278.huskhomes.event.WarpDeleteEvent",
+                    "net.william278.huskhomes.event.WarpEditEvent",
+                    "net.william278.huskhomes.event.DeleteAllWarpsEvent"
+            )) {
+                registerDynamicEvent(plugin, eventClassName, event -> triggerRefresh(), logger);
+            }
         }
-        for (String eventClassName : List.of(
-                "net.william278.huskhomes.event.WarpCreateEvent",
-                "net.william278.huskhomes.event.WarpDeleteEvent",
-                "net.william278.huskhomes.event.WarpUpdateEvent"
-        )) {
-            registerDynamicEvent(plugin, eventClassName, event -> triggerRefresh(), logger);
+        if (Bukkit.getPluginManager().isPluginEnabled("Essentials")) {
+            registerDynamicEvent(plugin, "net.ess3.api.events.WarpModifyEvent", event -> triggerRefresh(), logger);
+        }
+        if (Bukkit.getPluginManager().isPluginEnabled("CMI")) {
+            for (String eventClassName : List.of(
+                    "com.Zrips.CMI.events.CMIWarpCreateEvent",
+                    "com.Zrips.CMI.events.CMIWarpRemoveEvent"
+            )) {
+                registerDynamicEvent(plugin, eventClassName, event -> triggerRefresh(), logger);
+            }
         }
     }
 
@@ -249,7 +280,11 @@ final class WarpsSourceBackend implements Listener {
     private void registerDynamicEvent(Plugin plugin, String eventClassName,
                                       java.util.function.Consumer<Event> handler, Logger logger) {
         try {
-            Class<? extends Event> eventClass = (Class<? extends Event>) Class.forName(eventClassName);
+            Class<?> rawClass = Class.forName(eventClassName);
+            if (!Event.class.isAssignableFrom(rawClass)) {
+                return;
+            }
+            Class<? extends Event> eventClass = (Class<? extends Event>) rawClass;
             Bukkit.getPluginManager().registerEvent(eventClass, this, EventPriority.MONITOR,
                     (listener, event) -> {
                         if (eventClass.isInstance(event)) {
@@ -262,7 +297,7 @@ final class WarpsSourceBackend implements Listener {
     }
 
     /**
-     * Collects EssentialsX warp handles for time-sliced main-thread capture (thread-safe on Spigot/Paper/Folia).
+     * Collects EssentialsX warp handles for time-sliced main-thread capture (thread-safe on Bukkit/Paper/Folia).
      */
     private void collectRawEssentialsWarps(List<Object> out, Logger logger) {
         Plugin ess = Bukkit.getPluginManager().getPlugin("Essentials");
@@ -292,12 +327,17 @@ final class WarpsSourceBackend implements Listener {
     private static @Nullable WarpSnapshot mapEssentialsWarp(EssentialsWarpTask task, Map<String, WorldRef> worldsByName) {
         try {
             Object locObj = task.getWarp().invoke(task.warpsObj(), task.name());
-            if (locObj instanceof Location loc && loc.getWorld() != null) {
+            if (locObj instanceof Location loc && loc.getWorld() != null
+                    && Double.isFinite(loc.getX()) && Double.isFinite(loc.getY()) && Double.isFinite(loc.getZ())) {
+                String cleanName = stripColor(task.name());
+                if (cleanName.isBlank()) {
+                    return null;
+                }
                 World world = loc.getWorld();
                 WorldRef ref = worldsByName.getOrDefault(
                         world.getName().toLowerCase(Locale.ROOT),
                         new WorldRef(world.getUID(), world.getName()));
-                return new WarpSnapshot(task.name(), "EssentialsX", ref,
+                return new WarpSnapshot(cleanName, "EssentialsX", ref,
                         loc.getX(), loc.getY(), loc.getZ(), null);
             }
         } catch (Exception ignored) {
@@ -322,12 +362,17 @@ final class WarpsSourceBackend implements Listener {
         try {
             Class<?> apiClass = Class.forName("net.william278.huskhomes.api.HuskHomesAPI");
             Object api = apiClass.getMethod("getInstance").invoke(null);
+            String localServer = resolveHuskHomesLocalServer(api);
             Object futureObj = apiClass.getMethod("getWarps").invoke(api);
             if (futureObj instanceof CompletableFuture<?> future) {
                 future.whenComplete((result, error) -> {
                     boolean changed = false;
-                    if (active && error == null && result instanceof Collection<?> warps) {
-                        List<WarpSnapshot> parsed = parseHuskHomesWarps(warps, worldSnapshot);
+                    if (error != null) {
+                        if (active) {
+                            logger.log(Level.WARNING, "HuskHomes getWarps() failed", error);
+                        }
+                    } else if (active && result instanceof Collection<?> warps) {
+                        List<WarpSnapshot> parsed = parseHuskHomesWarps(warps, worldSnapshot, localServer);
                         if (!parsed.equals(cachedHuskHomesWarps)) {
                             cachedHuskHomesWarps = parsed;
                             changed = true;
@@ -341,7 +386,7 @@ final class WarpsSourceBackend implements Listener {
             } else {
                 boolean changed = false;
                 if (futureObj instanceof Collection<?> warps) {
-                    List<WarpSnapshot> parsed = parseHuskHomesWarps(warps, worldSnapshot);
+                    List<WarpSnapshot> parsed = parseHuskHomesWarps(warps, worldSnapshot, localServer);
                     if (!parsed.equals(cachedHuskHomesWarps)) {
                         cachedHuskHomesWarps = parsed;
                         changed = true;
@@ -358,14 +403,40 @@ final class WarpsSourceBackend implements Listener {
         }
     }
 
-    private static List<WarpSnapshot> parseHuskHomesWarps(Collection<?> warps, Map<String, WorldRef> worldsByName) {
+    private static @Nullable String resolveHuskHomesLocalServer(@Nullable Object api) {
+        if (api == null) {
+            return null;
+        }
+        String direct = stringOrNull(invokeNoArg(api, "getServer"));
+        if (direct != null && !direct.isBlank()) {
+            return direct;
+        }
+        Object pluginObj = invokeNoArg(api, "getPlugin");
+        if (pluginObj != null) {
+            String serverName = stringOrNull(invokeNoArg(pluginObj, "getServerName"));
+            if (serverName != null && !serverName.isBlank()) {
+                return serverName;
+            }
+        }
+        return null;
+    }
+
+    static List<WarpSnapshot> parseHuskHomesWarps(Collection<?> warps, Map<String, WorldRef> worldsByName,
+                                                  @Nullable String localServer) {
         Map<String, WarpSnapshot> parsed = new LinkedHashMap<>();
         for (Object warp : warps) {
             if (warp == null) {
                 continue;
             }
-            String name = stringOrNull(invokeNoArg(warp, "getName"));
-            if (name == null || name.isBlank()) {
+            if (localServer != null && !localServer.isBlank()) {
+                String warpServer = stringOrNull(invokeNoArg(warp, "getServer"));
+                if (warpServer != null && !warpServer.isBlank() && !warpServer.equalsIgnoreCase(localServer)) {
+                    continue;
+                }
+            }
+            String rawName = stringOrNull(invokeNoArg(warp, "getName"));
+            String name = stripColor(rawName);
+            if (name.isBlank()) {
                 continue;
             }
             Object worldObj = invokeNoArg(warp, "getWorld");
@@ -377,8 +448,12 @@ final class WarpsSourceBackend implements Listener {
             double x = numberOrZero(invokeNoArg(warp, "getX"));
             double y = numberOrZero(invokeNoArg(warp, "getY"));
             double z = numberOrZero(invokeNoArg(warp, "getZ"));
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+                continue;
+            }
             Object meta = invokeNoArg(warp, "getMeta");
-            String desc = meta != null ? stringOrNull(invokeNoArg(meta, "getDescription")) : null;
+            String rawDesc = meta != null ? stringOrNull(invokeNoArg(meta, "getDescription")) : null;
+            String desc = rawDesc == null ? null : stripColor(rawDesc);
             parsed.putIfAbsent(name.toLowerCase(Locale.ROOT),
                     new WarpSnapshot(name, "HuskHomes", worldRef, x, y, z, desc));
         }
@@ -397,31 +472,47 @@ final class WarpsSourceBackend implements Listener {
             }
             Object warpsObj = warpManager.getClass().getMethod("getWarps").invoke(warpManager);
             if (warpsObj instanceof Map<?, ?> warps) {
-                out.addAll(warps.entrySet());
+                for (var entry : warps.entrySet()) {
+                    if (entry.getValue() != null) {
+                        String key = entry.getKey() instanceof String s ? s : null;
+                        out.add(new CmiWarpTask(key, entry.getValue()));
+                    }
+                }
             }
         } catch (Throwable failure) {
             logger.log(Level.FINE, "Could not read CMI warps", failure);
         }
     }
 
-    private static @Nullable WarpSnapshot mapCmiWarp(Map.Entry<?, ?> entry) {
-        Object cmiWarp = entry.getValue();
-        if (cmiWarp == null) {
+    static @Nullable WarpSnapshot mapCmiWarp(@Nullable String fallbackKey, Object cmiWarp) {
+        if (Boolean.TRUE.equals(invokeNoArg(cmiWarp, "isHidden"))) {
             return null;
         }
-        String name = stringOrNull(invokeNoArg(cmiWarp, "getName"));
-        if (name == null || name.isBlank()) {
-            name = String.valueOf(entry.getKey());
+        String rawName = stringOrNull(invokeNoArg(cmiWarp, "getName"));
+        if (rawName == null || rawName.isBlank()) {
+            rawName = fallbackKey;
+        }
+        String name = stripColor(rawName);
+        if (name.isBlank()) {
+            return null;
         }
         Object locObj = invokeNoArg(cmiWarp, "getLoc");
         Location loc = locObj instanceof Location direct ? direct
                 : (locObj != null && invokeNoArg(locObj, "getBukkitLoc") instanceof Location b ? b : null);
-        if (loc == null || loc.getWorld() == null) {
+        if (loc == null || loc.getWorld() == null
+                || !Double.isFinite(loc.getX()) || !Double.isFinite(loc.getY()) || !Double.isFinite(loc.getZ())) {
             return null;
         }
         World world = loc.getWorld();
         return new WarpSnapshot(
                 name, "CMI", new WorldRef(world.getUID(), world.getName()),
                 loc.getX(), loc.getY(), loc.getZ(), null);
+    }
+
+    private static String stripColor(@Nullable String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replaceAll("§[0-9a-fk-orxA-FK-ORX]", "").strip();
     }
 }

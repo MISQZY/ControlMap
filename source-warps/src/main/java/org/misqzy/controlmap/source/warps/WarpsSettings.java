@@ -1,8 +1,10 @@
 package org.misqzy.controlmap.source.warps;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -95,13 +97,17 @@ public record WarpsSettings(
         String popup = resolveLocalized(yaml, "layer.popup", "warps.layer.popup", localization, DEFAULT_POPUP);
         Map<String, String> popupTranslations = localization.translations(popupKey);
 
-        double minDist = Math.max(0.0, yaml.getDouble("layer.distance.min", 0.0));
-        double maxDist = Math.max(0.0, yaml.getDouble("layer.distance.max", 0.0));
-        String iconPath = yaml.getString("layer.icon.path", "control-map/warps/warp.png");
+        double rawMinDist = yaml.getDouble("layer.distance.min", 0.0);
+        double rawMaxDist = yaml.getDouble("layer.distance.max", 0.0);
+        double minDist = Double.isFinite(rawMinDist) ? Math.max(0.0, rawMinDist) : 0.0;
+        double maxDist = Double.isFinite(rawMaxDist) ? Math.max(0.0, rawMaxDist) : 0.0;
+        String iconPath = normalizeIconPath(
+                yaml.getString("layer.icon.path", "control-map/warps/warp.png"),
+                "control-map/warps/warp.png");
         int anchorX = yaml.getInt("layer.icon.anchor-x", 13);
         int anchorY = yaml.getInt("layer.icon.anchor-y", 26);
-        int width = yaml.getInt("layer.icon.width", 26);
-        int height = yaml.getInt("layer.icon.height", 26);
+        int width = Math.max(0, Math.min(512, yaml.getInt("layer.icon.width", 26)));
+        int height = Math.max(0, Math.min(512, yaml.getInt("layer.icon.height", 26)));
 
         return new WarpsSettings(
                 toolbarButton, List.copyOf(ignoredWarps), Set.copyOf(ignoredWorlds),
@@ -109,6 +115,29 @@ public record WarpsSettings(
                 markerLabel, labelTranslations, popup, popupTranslations,
                 minDist, maxDist, iconPath, anchorX, anchorY, width, height
         );
+    }
+
+    static String normalizeIconPath(@Nullable String rawPath, String fallback) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return fallback;
+        }
+        String normalized = rawPath.strip().replace('\\', '/');
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
+        }
+        try {
+            URI uri = URI.create(normalized);
+            String path = uri.getPath();
+            if (uri.isAbsolute() || uri.getRawAuthority() != null
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || path == null || path.isBlank()
+                    || path.startsWith("/") || Arrays.asList(path.split("/")).contains("..")) {
+                return fallback;
+            }
+        } catch (IllegalArgumentException ignored) {
+            return fallback;
+        }
+        return normalized;
     }
 
     private static String resolveLocalized(YamlConfiguration yaml, String path, String defaultKey,

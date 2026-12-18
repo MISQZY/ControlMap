@@ -13,6 +13,9 @@ public record WarpSnapshot(
         @Nullable String description
 ) {
     public WarpSnapshot {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+            throw new IllegalArgumentException("Warp coordinates must be finite");
+        }
         description = description == null || description.isBlank() ? null : description.strip();
     }
 }

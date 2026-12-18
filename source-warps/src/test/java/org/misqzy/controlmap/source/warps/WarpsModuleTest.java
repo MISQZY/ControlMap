@@ -71,5 +71,55 @@ class WarpsModuleTest {
         assertTrue(WarpsSourceBackend.isWarpMutationCommand("/cmi removewarp arena"));
         assertTrue(WarpsSourceBackend.isWarpMutationCommand("essentials:delwarp old"));
         assertFalse(WarpsSourceBackend.isWarpMutationCommand("/warp market"));
+        assertFalse(WarpsSourceBackend.isWarpMutationCommand("/setwarp"));
+        assertFalse(WarpsSourceBackend.isWarpMutationCommand("/cmi setwarp"));
+    }
+
+    @Test
+    void filtersCrossServerHuskHomesWarpsHiddenCmiWarpsAndAvoidsPointIdCollisions() throws Exception {
+        var world = new WorldRef(UUID.randomUUID(), "world");
+        record FakeWorld(String name) {
+            public String getName() { return name; }
+        }
+        record FakeHuskWarp(String name, String server, FakeWorld world, double x, double y, double z) {
+            public String getName() { return name; }
+            public String getServer() { return server; }
+            public FakeWorld getWorld() { return world; }
+            public double getX() { return x; }
+            public double getY() { return y; }
+            public double getZ() { return z; }
+        }
+        var parsed = WarpsSourceBackend.parseHuskHomesWarps(
+                List.of(
+                        new FakeHuskWarp("§aLocalWarp", "survival", new FakeWorld("world"), 1, 64, 2),
+                        new FakeHuskWarp("RemoteWarp", "creative", new FakeWorld("world"), 3, 64, 4)
+                ),
+                Map.of("world", world),
+                "survival"
+        );
+        assertEquals(1, parsed.size());
+        assertEquals("LocalWarp", parsed.getFirst().name());
+
+        // Hidden CMI warp and nameless CMI warp are skipped.
+        Object hiddenCmi = new Object() {
+            public boolean isHidden() { return true; }
+            public String getName() { return "secret"; }
+        };
+        assertEquals(null, WarpsSourceBackend.mapCmiWarp("secret", hiddenCmi));
+
+        Object namelessCmi = new Object() {
+            public boolean isHidden() { return false; }
+            public String getName() { return null; }
+        };
+        assertEquals(null, WarpsSourceBackend.mapCmiWarp(null, namelessCmi));
+
+        // Distinct warp names that sanitize identically must produce distinct point IDs, and cache hits regardless of order.
+        var settings = WarpsSettings.load(tempDir, STUB_LOC, Set.of());
+        var renderer = new WarpsFrameRenderer(settings);
+        var w1 = new WarpSnapshot("warp-1", "EssentialsX", world, 1, 64, 1, null);
+        var w2 = new WarpSnapshot("warp_1", "EssentialsX", world, 2, 64, 2, null);
+        var first = renderer.render(List.of(w1, w2));
+        assertEquals(2, first.get(world).get(WarpsFrameRenderer.LAYER_ID).points().size());
+        org.junit.jupiter.api.Assertions.assertSame(first, renderer.render(List.of(w2, w1)));
     }
 }

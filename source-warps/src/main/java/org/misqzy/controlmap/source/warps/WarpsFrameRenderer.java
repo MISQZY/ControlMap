@@ -1,5 +1,6 @@
 package org.misqzy.controlmap.source.warps;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,11 +48,14 @@ public final class WarpsFrameRenderer {
     }
 
     public Map<WorldRef, Map<String, RenderedLayer>> render(List<WarpSnapshot> warps) {
-        if (warps.equals(previous)) {
+        List<WarpSnapshot> ordered = warps.stream()
+                .sorted(Comparator.comparing(w -> w.name().toLowerCase(Locale.ROOT)))
+                .toList();
+        if (ordered.equals(previous)) {
             return previousResult;
         }
         Map<WorldRef, Map<String, PointMarkerData>> byWorld = new HashMap<>();
-        for (WarpSnapshot warp : warps) {
+        for (WarpSnapshot warp : ordered) {
             if (settings.isWorldIgnored(warp.world().name()) || settings.isWarpIgnored(warp.name())) {
                 continue;
             }
@@ -71,7 +75,7 @@ public final class WarpsFrameRenderer {
                     settings.markerLabel(), settings.markerLabelTranslations(),
                     label, values, ""
             );
-            String pointId = warp.name().toLowerCase(Locale.ROOT) + "." + ICON_KEY + ".0";
+            String pointId = buildPointId(warp.name());
             var point = new PointMarkerData(
                     pointId, warp.x(), warp.y(), warp.z(), iconSpec,
                     label, detail, multiLocale, settings.minDistance(), settings.maxDistance()
@@ -81,9 +85,16 @@ public final class WarpsFrameRenderer {
         Map<WorldRef, Map<String, RenderedLayer>> result = new HashMap<>();
         byWorld.forEach((world, points) ->
                 result.put(world, Map.of(LAYER_ID, new RenderedLayer(descriptor, Map.of(), points))));
-        previous = List.copyOf(warps);
+        previous = ordered;
         previousResult = Map.copyOf(result);
         return previousResult;
+    }
+
+    static String buildPointId(String warpName) {
+        String lower = warpName.toLowerCase(Locale.ROOT);
+        String slug = lower.replaceAll("[^a-z0-9_]", "_");
+        String hash = Integer.toHexString(lower.hashCode());
+        return slug + "_" + hash + "." + ICON_KEY + ".0";
     }
 
     private static String formatCoord(double value) {
