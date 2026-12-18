@@ -70,6 +70,9 @@ public final class ControlMapPlugin extends JavaPlugin {
     @Accessors(fluent = true)
     private volatile @Nullable ControlMapEngine engine;
     private volatile @Nullable ScheduledTask reloadTask;
+    private volatile List<String> cachedExportFiles = List.of();
+    private volatile long exportFilesCacheUpdatedAtNanos;
+    private final AtomicBoolean exportFilesRefreshing = new AtomicBoolean();
 
     @Override
     public void onLoad() {
@@ -394,7 +397,39 @@ public final class ControlMapPlugin extends JavaPlugin {
     }
 
     List<String> listExportFiles() {
-        Path exportsDir = getDataFolder().toPath().resolve("exports");
+        long now = System.nanoTime();
+        long ageNanos = now - exportFilesCacheUpdatedAtNanos;
+        if (exportFilesCacheUpdatedAtNanos == 0L || ageNanos > java.util.concurrent.TimeUnit.SECONDS.toNanos(5)) {
+            refreshExportFilesAsync();
+        }
+        return cachedExportFiles;
+    }
+
+    private void refreshExportFilesAsync() {
+        if (!exportFilesRefreshing.compareAndSet(false, true)) {
+            return;
+        }
+        PluginScheduler activeScheduler = scheduler;
+        Runnable scan = () -> {
+            try {
+                cachedExportFiles = scanExportFiles(getDataFolder().toPath().resolve("exports"));
+                exportFilesCacheUpdatedAtNanos = System.nanoTime();
+            } finally {
+                exportFilesRefreshing.set(false);
+            }
+        };
+        if (activeScheduler != null) {
+            try {
+                activeScheduler.runAsync(scan);
+                return;
+            } catch (RuntimeException ignored) {
+                exportFilesRefreshing.set(false);
+            }
+        }
+        scan.run();
+    }
+
+    static List<String> scanExportFiles(Path exportsDir) {
         if (!java.nio.file.Files.isDirectory(exportsDir)) {
             return List.of();
         }
@@ -463,6 +498,8 @@ public final class ControlMapPlugin extends JavaPlugin {
             IOException failure = null;
             try {
                 AtomicFiles.writeString(target, json, false);
+                cachedExportFiles = scanExportFiles(target.getParent());
+                exportFilesCacheUpdatedAtNanos = System.nanoTime();
             } catch (IOException exception) {
                 failure = exception;
             }
