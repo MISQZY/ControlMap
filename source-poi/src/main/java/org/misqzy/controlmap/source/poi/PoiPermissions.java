@@ -22,6 +22,7 @@ final class PoiPermissions {
     static final String BYPASS_LIMIT = "controlmap.poi.bypass.limit";
     static final String BYPASS_COOLDOWN = "controlmap.poi.bypass.cooldown";
     static final String BYPASS_COST = "controlmap.poi.bypass.cost";
+    static final String BYPASS_PROTECTION = "controlmap.poi.bypass.protection";
     static final String TELEPORT = "controlmap.poi.tp";
     static final String TYPE_WILDCARD = "controlmap.poi.type.*";
 
@@ -41,6 +42,10 @@ final class PoiPermissions {
 
     static boolean canBypassCost(CommandSender sender) {
         return isAdmin(sender) || sender.hasPermission(BYPASS_COST);
+    }
+
+    static boolean canBypassProtection(CommandSender sender) {
+        return isAdmin(sender) || sender.hasPermission(BYPASS_PROTECTION);
     }
 
     static boolean canTeleport(CommandSender sender) {

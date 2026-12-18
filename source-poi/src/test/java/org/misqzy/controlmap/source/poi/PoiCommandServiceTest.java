@@ -206,6 +206,81 @@ class PoiCommandServiceTest {
         assertTrue(!PoiPermissions.canManage(alice, orphan, null, PoiAction.RENAME));
     }
 
+    @Test
+    void enforcesRegionProtectionBypassAndFiresPoiLifecycleEvents() {
+        var statue = new PoiType(
+                "statue", "controlmap.poi.type.statue", Map.of(), Set.of(), Set.of(),
+                "Statue", Map.of(),
+                Map.of("default", new PoiIcon("default", "control-map/poi/statue.png", 16, 32, 32, 32)),
+                "default", "Statues", Map.of(), false, 50, 0, 0, -1, "<strong>{name}</strong>", Map.of()
+        );
+        var messages = new EnumMap<PoiCommandMessage, String>(PoiCommandMessage.class);
+        for (PoiCommandMessage key : PoiCommandMessage.values()) {
+            messages.put(key, key.fallback());
+        }
+        var settings = new PoiSettings(true, true, "auto", 0, 64, 160, true,
+                Set.of(), Set.of("en"), Map.of("statue", statue), messages);
+        var registry = new PoiRegistry();
+        List<String> sent = new ArrayList<>();
+        List<String> events = new ArrayList<>();
+        boolean[] allowPlace = {false};
+        String[] preCreateCancel = {null};
+
+        var context = new PoiCommandContext() {
+            @Override public PoiSettings settings() { return settings; }
+            @Override public PoiRegistry registry() { return registry; }
+            @Override public void send(CommandSender sender, String message) { sent.add(message); }
+            @Override public void persistAndPublish() {}
+            @Override public @Nullable WorldRef findWorld(String name) { return new WorldRef(UUID.randomUUID(), name); }
+            @Override public boolean teleport(Player player, UUID worldUuid, String worldName, double x, double y, double z) { return true; }
+            @Override public boolean canPlaceAt(Player player, UUID worldUuid, String worldName, double x, double y, double z) {
+                return allowPlace[0];
+            }
+            @Override public @Nullable String firePreCreate(CommandSender actor, PoiType type, UUID worldUuid, String worldName,
+                                                            double x, double y, double z, @Nullable String customName,
+                                                            @Nullable String description, @Nullable String iconId) {
+                return preCreateCancel[0];
+            }
+            @Override public void fireCreated(CommandSender actor, org.misqzy.controlmap.source.poi.model.PoiMarker marker, PoiType type) {
+                events.add("created:" + marker.id());
+            }
+            @Override public void fireMoved(CommandSender actor, org.misqzy.controlmap.source.poi.model.PoiMarker previous,
+                                            org.misqzy.controlmap.source.poi.model.PoiMarker updated) {
+                events.add("moved:" + updated.id());
+            }
+            @Override public void fireDeleted(CommandSender actor, org.misqzy.controlmap.source.poi.model.PoiMarker marker) {
+                events.add("deleted:" + marker.id());
+            }
+        };
+
+        var service = new PoiCommandService(context);
+        UUID uid = UUID.randomUUID();
+        UUID wid = UUID.randomUUID();
+        Player regular = playerProxy(uid, "Regular", Set.of("controlmap.poi.type.statue"));
+        Player bypass = playerProxy(uid, "Bypass", Set.of("controlmap.poi.type.statue", "controlmap.poi.bypass.protection"));
+        var regularSnap = new SenderSnapshot(regular, uid, "Regular", wid, "world", 10, 64, 20);
+        var bypassSnap = new SenderSnapshot(bypass, uid, "Bypass", wid, "world", 10, 64, 20);
+
+        // Blocked inside protected area for regular player.
+        service.create(regularSnap, "statue", null, "Blocked");
+        assertTrue(registry.all().isEmpty());
+        assertTrue(sent.getLast().contains("protected"));
+
+        // Custom pre-create cancellation reason stops creation even with bypass permission.
+        preCreateCancel[0] = "Custom denial";
+        service.create(bypassSnap, "statue", null, "Cancelled");
+        assertTrue(registry.all().isEmpty());
+        assertEquals("Custom denial", sent.getLast());
+
+        // Allowed with bypass permission once pre-create succeeds -> fires created, moved, deleted events.
+        preCreateCancel[0] = null;
+        service.create(bypassSnap, "statue", null, "Allowed");
+        assertEquals(1, registry.all().size());
+        service.moveToCoords(bypassSnap, "statue-1", 20, 64, 30, null);
+        service.delete(bypass, "statue-1");
+        assertEquals(List.of("created:statue-1", "moved:statue-1", "deleted:statue-1"), events);
+    }
+
     private static Player playerProxy(UUID uuid, String name, Set<String> permissions) {
         return (Player) Proxy.newProxyInstance(
                 Player.class.getClassLoader(),

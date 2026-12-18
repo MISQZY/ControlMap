@@ -9,6 +9,7 @@ public enum PoiCommandMessage {
     WORLD_NOT_FOUND("world-not-found", "World {world} not found."),
     WORLD_IGNORED("world-ignored", "World {world} is excluded from ControlMap publishing."),
     TYPE_WORLD_DISALLOWED("type-world-disallowed", "POI type {type} is not allowed in world {world}."),
+    PROTECTED_AREA("protected-area", "You cannot place or move a POI inside this protected area."),
     NAME_TOO_LONG("name-too-long", "POI name cannot exceed {max} characters."),
     DESC_TOO_LONG("desc-too-long", "POI description cannot exceed {max} characters."),
     DESC_SET("desc-set", "Updated description for POI {id}."),

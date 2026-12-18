@@ -63,6 +63,7 @@ poi:
     world-not-found: '<fcolor:1>Мир <fcolor:2>{world} <fcolor:1>не найден.'
     world-ignored: '<fcolor:1>Мир <fcolor:2>{world} <fcolor:1>исключён из публикации ControlMap.'
     type-world-disallowed: '<fcolor:1>Тип метки <fcolor:2>{type} <fcolor:1>запрещён в мире <fcolor:2>{world}<fcolor:1>.'
+    protected-area: '<fcolor:1>Нельзя поставить или перенести POI в этой защищённой территории.'
     name-too-long: '<fcolor:1>Имя метки не может быть длиннее <fcolor:2>{max} <fcolor:1>символов.'
     desc-too-long: '<fcolor:1>Описание метки не может быть длиннее <fcolor:2>{max} <fcolor:1>символов.'
     desc-set: '<fcolor:1>Описание метки <fcolor:2>{id} <fcolor:1>обновлено.'

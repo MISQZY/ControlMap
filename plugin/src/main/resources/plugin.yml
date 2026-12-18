@@ -51,6 +51,7 @@ permissions:
       controlmap.poi.bypass.limit: true
       controlmap.poi.bypass.cooldown: true
       controlmap.poi.bypass.cost: true
+      controlmap.poi.bypass.protection: true
       controlmap.poi.tp: true
       controlmap.poi.type.*: true
   controlmap.poi.manage.others:
@@ -64,6 +65,9 @@ permissions:
     default: op
   controlmap.poi.bypass.cost:
     description: Bypass Vault creation and movement fees for POI markers.
+    default: op
+  controlmap.poi.bypass.protection:
+    description: Place or move POI markers inside protected regions owned by other players.
     default: op
   controlmap.poi.tp:
     description: Teleport to any POI marker.

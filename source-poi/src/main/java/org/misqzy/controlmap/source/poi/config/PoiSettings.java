@@ -33,6 +33,7 @@ public record PoiSettings(
         int cooldownSeconds,
         int maxNameLength,
         int maxDescriptionLength,
+        boolean respectProtections,
         Set<String> ignoredWorlds,
         Set<String> availableLocales,
         Map<String, PoiType> types,
@@ -40,6 +41,22 @@ public record PoiSettings(
 ) {
     public PoiSettings {
         dialogMode = normalizeDialogMode(dialogMode);
+    }
+
+    public PoiSettings(
+            boolean toolbarButton,
+            boolean dialogsEnabled,
+            String dialogMode,
+            int cooldownSeconds,
+            int maxNameLength,
+            int maxDescriptionLength,
+            Set<String> ignoredWorlds,
+            Set<String> availableLocales,
+            Map<String, PoiType> types,
+            Map<PoiCommandMessage, String> commandMessages
+    ) {
+        this(toolbarButton, dialogsEnabled, dialogMode, cooldownSeconds, maxNameLength, maxDescriptionLength,
+                true, ignoredWorlds, availableLocales, types, commandMessages);
     }
 
     public PoiSettings(
@@ -54,7 +71,7 @@ public record PoiSettings(
             Map<PoiCommandMessage, String> commandMessages
     ) {
         this(toolbarButton, dialogsEnabled, "auto", cooldownSeconds, maxNameLength, maxDescriptionLength,
-                ignoredWorlds, availableLocales, types, commandMessages);
+                true, ignoredWorlds, availableLocales, types, commandMessages);
     }
 
     public PoiSettings(
@@ -67,7 +84,7 @@ public record PoiSettings(
             Map<PoiCommandMessage, String> commandMessages
     ) {
         this(toolbarButton, true, "auto", cooldownSeconds, maxNameLength, 160,
-                ignoredWorlds, availableLocales, types, commandMessages);
+                true, ignoredWorlds, availableLocales, types, commandMessages);
     }
 
     public boolean effectiveDialogsEnabled() {
@@ -138,6 +155,7 @@ public record PoiSettings(
         int cooldownSeconds = Math.max(0, general.getInt("cooldown-seconds", 0));
         int maxNameLength = Math.max(0, general.getInt("max-name-length", 64));
         int maxDescriptionLength = Math.max(0, general.getInt("max-description-length", 160));
+        boolean respectProtections = general.getBoolean("respect-protections", true);
 
         var typesSection = poiTypesYaml.getConfigurationSection("types");
         Map<String, PoiType> types = loadTypes(typesSection, localization);
@@ -159,6 +177,7 @@ public record PoiSettings(
                 cooldownSeconds,
                 maxNameLength,
                 maxDescriptionLength,
+                respectProtections,
                 normalizedIgnoredWorlds,
                 localization.availableLocales(),
                 Collections.unmodifiableMap(types),

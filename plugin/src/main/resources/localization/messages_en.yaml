@@ -63,6 +63,7 @@ poi:
     world-not-found: '<fcolor:1>World <fcolor:2>{world} <fcolor:1>not found.'
     world-ignored: '<fcolor:1>World <fcolor:2>{world} <fcolor:1>is excluded from ControlMap publishing.'
     type-world-disallowed: '<fcolor:1>POI type <fcolor:2>{type} <fcolor:1>is not allowed in world <fcolor:2>{world}<fcolor:1>.'
+    protected-area: '<fcolor:1>You cannot place or move a POI inside this protected area.'
     name-too-long: '<fcolor:1>POI name cannot exceed <fcolor:2>{max} <fcolor:1>characters.'
     desc-too-long: '<fcolor:1>POI description cannot exceed <fcolor:2>{max} <fcolor:1>characters.'
     desc-set: '<fcolor:1>Updated description for POI <fcolor:2>{id}<fcolor:1>.'

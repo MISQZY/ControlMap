@@ -18,3 +18,6 @@ cooldown-seconds: 0
 max-name-length: 64
 # Maximum POI description length in characters (0 disables).
 max-description-length: 160
+# Prevent players from creating or moving POI markers inside protected WorldGuard/Towny/GriefPrevention areas
+# where they cannot build (bypassable with controlmap.poi.bypass.protection).
+respect-protections: true

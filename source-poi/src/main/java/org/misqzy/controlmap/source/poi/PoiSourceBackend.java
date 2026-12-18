@@ -30,6 +30,11 @@ import org.misqzy.controlmap.core.module.SourceRenderResult;
 import org.misqzy.controlmap.core.util.AsyncFileWriter;
 import org.misqzy.controlmap.source.poi.config.PoiSettings;
 import org.misqzy.controlmap.source.poi.config.PoiStorage;
+import org.misqzy.controlmap.source.poi.event.PoiCreateEvent;
+import org.misqzy.controlmap.source.poi.event.PoiDeleteEvent;
+import org.misqzy.controlmap.source.poi.event.PoiMoveEvent;
+import org.misqzy.controlmap.source.poi.event.PoiPreCreateEvent;
+import org.misqzy.controlmap.source.poi.event.PoiPreMoveEvent;
 import org.misqzy.controlmap.source.poi.model.PoiMarker;
 import org.misqzy.controlmap.source.poi.model.PoiRegistry;
 import org.misqzy.controlmap.source.poi.model.PoiType;
@@ -328,6 +333,69 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
         return econ != null && econ.isAvailable()
                 ? econ.format(amount)
                 : PoiCommandService.PoiCommandContext.super.formatMoney(amount);
+    }
+
+    @Override
+    public boolean canPlaceAt(Player player, UUID worldUuid, String worldName, double x, double y, double z) {
+        World world = Bukkit.getWorld(worldUuid);
+        if (world == null) {
+            world = Bukkit.getWorld(worldName);
+        }
+        if (world == null) {
+            return true;
+        }
+        return PoiProtectionBridge.canBuild(player, new Location(world, x, y, z));
+    }
+
+    @Override
+    public @Nullable String firePreCreate(CommandSender actor, PoiType type, UUID worldUuid, String worldName,
+                                          double x, double y, double z, @Nullable String customName,
+                                          @Nullable String description, @Nullable String iconId) {
+        var event = new PoiPreCreateEvent(actor, type, worldUuid, worldName, x, y, z, customName, description, iconId);
+        callEventSafely(event);
+        if (!event.isCancelled()) {
+            return null;
+        }
+        String reason = event.cancelReason();
+        return reason != null ? reason : "";
+    }
+
+    @Override
+    public void fireCreated(CommandSender actor, PoiMarker marker, PoiType type) {
+        callEventSafely(new PoiCreateEvent(actor, marker, type));
+    }
+
+    @Override
+    public @Nullable String firePreMove(CommandSender actor, PoiMarker marker, UUID targetWorldUuid,
+                                        String targetWorldName, double x, double y, double z) {
+        var event = new PoiPreMoveEvent(actor, marker, targetWorldUuid, targetWorldName, x, y, z);
+        callEventSafely(event);
+        if (!event.isCancelled()) {
+            return null;
+        }
+        String reason = event.cancelReason();
+        return reason != null ? reason : "";
+    }
+
+    @Override
+    public void fireMoved(CommandSender actor, PoiMarker previous, PoiMarker updated) {
+        callEventSafely(new PoiMoveEvent(actor, previous, updated));
+    }
+
+    @Override
+    public void fireDeleted(CommandSender actor, PoiMarker marker) {
+        callEventSafely(new PoiDeleteEvent(actor, marker));
+    }
+
+    private void callEventSafely(org.bukkit.event.Event event) {
+        try {
+            Bukkit.getPluginManager().callEvent(event);
+        } catch (RuntimeException exception) {
+            SourceContext ctx = context;
+            if (ctx != null) {
+                ctx.environment().logger().log(Level.WARNING, "Listener threw exception handling " + event.getEventName(), exception);
+            }
+        }
     }
 
     @Override

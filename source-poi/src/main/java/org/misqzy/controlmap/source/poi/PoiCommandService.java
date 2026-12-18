@@ -92,6 +92,27 @@ final class PoiCommandService {
         default String playerLocale(Player player) {
             return "";
         }
+
+        default boolean canPlaceAt(Player player, UUID worldUuid, String worldName, double x, double y, double z) {
+            return true;
+        }
+
+        default @Nullable String firePreCreate(CommandSender actor, PoiType type, UUID worldUuid, String worldName,
+                                               double x, double y, double z, @Nullable String customName,
+                                               @Nullable String description, @Nullable String iconId) {
+            return null;
+        }
+
+        default void fireCreated(CommandSender actor, PoiMarker marker, PoiType type) {}
+
+        default @Nullable String firePreMove(CommandSender actor, PoiMarker marker, UUID targetWorldUuid,
+                                             String targetWorldName, double x, double y, double z) {
+            return null;
+        }
+
+        default void fireMoved(CommandSender actor, PoiMarker previous, PoiMarker updated) {}
+
+        default void fireDeleted(CommandSender actor, PoiMarker marker) {}
     }
 
     record SenderSnapshot(
@@ -174,8 +195,23 @@ final class PoiCommandService {
         if (!checkCooldown(actor)) {
             return;
         }
-        double fee = resolveFee(actor.sender(), type.createCost());
         Player player = actor.sender() instanceof Player p ? p : null;
+        if (player != null && settings.respectProtections() && !PoiPermissions.canBypassProtection(player)
+                && !context.canPlaceAt(player, actor.worldUuid(), worldName, actor.x(), actor.y(), actor.z())) {
+            sendKey(actor.sender(), PoiCommandMessage.PROTECTED_AREA);
+            return;
+        }
+        String cancelReason = context.firePreCreate(actor.sender(), type, actor.worldUuid(), worldName,
+                actor.x(), actor.y(), actor.z(), customName, description, resolvedIcon);
+        if (cancelReason != null) {
+            if (!cancelReason.isBlank()) {
+                context.send(actor.sender(), cancelReason);
+            } else {
+                sendKey(actor.sender(), PoiCommandMessage.PROTECTED_AREA);
+            }
+            return;
+        }
+        double fee = resolveFee(actor.sender(), type.createCost());
         boolean charged = false;
         if (fee > 0.0 && player != null) {
             if (!chargeOrNotify(player, fee)) {
@@ -205,6 +241,7 @@ final class PoiCommandService {
         }
         recordCooldown(actor);
         context.persistAndPublish();
+        context.fireCreated(actor.sender(), created, type);
         if (charged) {
             sendReplaced(actor.sender(), PoiCommandMessage.CHARGED, "{cost}", context.formatMoney(fee));
         }
@@ -268,8 +305,22 @@ final class PoiCommandService {
         if (!checkWorldAllowed(actor.sender(), target.type(), worldName) || !checkCooldown(actor)) {
             return;
         }
-        double fee = target.type() != null ? resolveFee(actor.sender(), target.type().moveCost()) : 0.0;
         Player player = actor.sender() instanceof Player p ? p : null;
+        if (player != null && context.settings().respectProtections() && !PoiPermissions.canBypassProtection(player)
+                && !context.canPlaceAt(player, worldUuid, worldName, x, y, z)) {
+            sendKey(actor.sender(), PoiCommandMessage.PROTECTED_AREA);
+            return;
+        }
+        String cancelReason = context.firePreMove(actor.sender(), target.marker(), worldUuid, worldName, x, y, z);
+        if (cancelReason != null) {
+            if (!cancelReason.isBlank()) {
+                context.send(actor.sender(), cancelReason);
+            } else {
+                sendKey(actor.sender(), PoiCommandMessage.PROTECTED_AREA);
+            }
+            return;
+        }
+        double fee = target.type() != null ? resolveFee(actor.sender(), target.type().moveCost()) : 0.0;
         boolean charged = false;
         if (fee > 0.0 && player != null) {
             if (!chargeOrNotify(player, fee)) {
@@ -295,6 +346,7 @@ final class PoiCommandService {
         }
         recordCooldown(actor);
         context.persistAndPublish();
+        context.fireMoved(actor.sender(), target.marker(), updated);
         if (charged) {
             sendReplaced(actor.sender(), PoiCommandMessage.CHARGED, "{cost}", context.formatMoney(fee));
         }
@@ -428,11 +480,13 @@ final class PoiCommandService {
         if (target == null) {
             return;
         }
-        if (context.registry().delete(target.marker().id()).isEmpty()) {
+        var deleted = context.registry().delete(target.marker().id());
+        if (deleted.isEmpty()) {
             sendReplaced(sender, PoiCommandMessage.POI_NOT_FOUND, "{id}", target.marker().id());
             return;
         }
         context.persistAndPublish();
+        context.fireDeleted(sender, deleted.get());
         sendReplaced(sender, PoiCommandMessage.DELETED, "{id}", target.marker().id());
     }
 
