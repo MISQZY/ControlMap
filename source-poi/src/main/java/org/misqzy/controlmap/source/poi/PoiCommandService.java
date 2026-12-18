@@ -2,9 +2,12 @@ package org.misqzy.controlmap.source.poi;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -21,6 +24,10 @@ import org.misqzy.controlmap.source.poi.model.PoiType;
 
 final class PoiCommandService {
     private static final int COOLDOWN_PRUNE_THRESHOLD = 256;
+    private static final double MAX_HORIZONTAL_COORD = 30_000_000.0;
+    private static final double MIN_VERTICAL_COORD = -2048.0;
+    private static final double MAX_VERTICAL_COORD = 2048.0;
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-z0-9-]+)}");
     static final int LIST_PAGE_SIZE = 8;
 
     private final PoiCommandContext context;
@@ -41,11 +48,19 @@ final class PoiCommandService {
 
         @Nullable WorldRef findWorld(String name);
 
+        default @Nullable WorldRef findWorld(UUID uuid, String name) {
+            return findWorld(name);
+        }
+
         boolean teleport(Player player, UUID worldUuid, String worldName, double x, double y, double z);
 
         default CompletableFuture<Boolean> teleportAsync(Player player, UUID worldUuid, String worldName,
                                                          double x, double y, double z) {
             return CompletableFuture.completedFuture(teleport(player, worldUuid, worldName, x, y, z));
+        }
+
+        default boolean isEconomyAvailable() {
+            return true;
         }
 
         default boolean hasFunds(Player player, double amount) {
@@ -108,7 +123,7 @@ final class PoiCommandService {
         }
 
         boolean isPlayer() {
-            return playerUuid != null && worldUuid != null && worldName != null;
+            return playerUuid != null && playerName != null && worldUuid != null && worldName != null;
         }
     }
 
@@ -161,16 +176,28 @@ final class PoiCommandService {
         }
         double fee = resolveFee(actor.sender(), type.createCost());
         Player player = actor.sender() instanceof Player p ? p : null;
-        if (fee > 0.0 && player != null && !chargeOrNotify(player, fee)) {
-            return;
+        boolean charged = false;
+        if (fee > 0.0 && player != null) {
+            if (!chargeOrNotify(player, fee)) {
+                return;
+            }
+            charged = true;
         }
-        PoiMarker created = context.registry().tryCreate(
-                type, actor.playerUuid(), actor.playerName(),
-                actor.worldUuid(), worldName, actor.x(), actor.y(), actor.z(),
-                customName, description, resolvedIcon, bypassLimit
-        ).orElse(null);
+        PoiMarker created;
+        try {
+            created = context.registry().tryCreate(
+                    type, actor.playerUuid(), actor.playerName(),
+                    actor.worldUuid(), worldName, actor.x(), actor.y(), actor.z(),
+                    customName, description, resolvedIcon, bypassLimit
+            ).orElse(null);
+        } catch (RuntimeException exception) {
+            if (charged && player != null) {
+                context.refundPlayer(player, fee);
+            }
+            throw exception;
+        }
         if (created == null) {
-            if (fee > 0.0 && player != null) {
+            if (charged && player != null) {
                 context.refundPlayer(player, fee);
             }
             sendLimitReached(actor.sender(), type);
@@ -178,13 +205,17 @@ final class PoiCommandService {
         }
         recordCooldown(actor);
         context.persistAndPublish();
-        if (fee > 0.0) {
+        if (charged) {
             sendReplaced(actor.sender(), PoiCommandMessage.CHARGED, "{cost}", context.formatMoney(fee));
         }
-        context.send(actor.sender(), replaceCoords(msg(PoiCommandMessage.CREATED)
-                .replace("{id}", created.id())
-                .replace("{name}", created.effectiveDefaultName(type))
-                .replace("{type}", type.id()), created.x(), created.y(), created.z()));
+        sendRendered(actor.sender(), PoiCommandMessage.CREATED, Map.of(
+                "id", created.id(),
+                "name", created.effectiveDefaultName(type),
+                "type", type.id(),
+                "x", PoiMarker.formatCoord(created.x()),
+                "y", PoiMarker.formatCoord(created.y()),
+                "z", PoiMarker.formatCoord(created.z())
+        ));
     }
 
     void moveToSender(SenderSnapshot actor, String id) {
@@ -200,7 +231,7 @@ final class PoiCommandService {
     }
 
     void moveToCoords(SenderSnapshot actor, String id, double x, double y, double z, @Nullable String worldArg) {
-        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+        if (!isValidCoordinate(x, y, z)) {
             sendKey(actor.sender(), PoiCommandMessage.USAGE);
             return;
         }
@@ -225,6 +256,13 @@ final class PoiCommandService {
         applyMove(actor, target, worldUuid, worldName, x, y, z);
     }
 
+    private static boolean isValidCoordinate(double x, double y, double z) {
+        return Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)
+                && Math.abs(x) <= MAX_HORIZONTAL_COORD
+                && Math.abs(z) <= MAX_HORIZONTAL_COORD
+                && y >= MIN_VERTICAL_COORD && y <= MAX_VERTICAL_COORD;
+    }
+
     private void applyMove(SenderSnapshot actor, ManagedTarget target,
                            UUID worldUuid, String worldName, double x, double y, double z) {
         if (!checkWorldAllowed(actor.sender(), target.type(), worldName) || !checkCooldown(actor)) {
@@ -232,12 +270,24 @@ final class PoiCommandService {
         }
         double fee = target.type() != null ? resolveFee(actor.sender(), target.type().moveCost()) : 0.0;
         Player player = actor.sender() instanceof Player p ? p : null;
-        if (fee > 0.0 && player != null && !chargeOrNotify(player, fee)) {
-            return;
+        boolean charged = false;
+        if (fee > 0.0 && player != null) {
+            if (!chargeOrNotify(player, fee)) {
+                return;
+            }
+            charged = true;
         }
-        PoiMarker updated = context.registry().move(target.marker().id(), worldUuid, worldName, x, y, z).orElse(null);
+        PoiMarker updated;
+        try {
+            updated = context.registry().move(target.marker().id(), worldUuid, worldName, x, y, z).orElse(null);
+        } catch (RuntimeException exception) {
+            if (charged && player != null) {
+                context.refundPlayer(player, fee);
+            }
+            throw exception;
+        }
         if (updated == null) {
-            if (fee > 0.0 && player != null) {
+            if (charged && player != null) {
                 context.refundPlayer(player, fee);
             }
             sendReplaced(actor.sender(), PoiCommandMessage.POI_NOT_FOUND, "{id}", target.marker().id());
@@ -245,12 +295,16 @@ final class PoiCommandService {
         }
         recordCooldown(actor);
         context.persistAndPublish();
-        if (fee > 0.0) {
+        if (charged) {
             sendReplaced(actor.sender(), PoiCommandMessage.CHARGED, "{cost}", context.formatMoney(fee));
         }
-        context.send(actor.sender(), replaceCoords(msg(PoiCommandMessage.MOVED)
-                .replace("{id}", updated.id())
-                .replace("{world}", updated.worldName()), updated.x(), updated.y(), updated.z()));
+        sendRendered(actor.sender(), PoiCommandMessage.MOVED, Map.of(
+                "id", updated.id(),
+                "world", updated.worldName(),
+                "x", PoiMarker.formatCoord(updated.x()),
+                "y", PoiMarker.formatCoord(updated.y()),
+                "z", PoiMarker.formatCoord(updated.z())
+        ));
     }
 
     void setDescription(CommandSender sender, String id, @Nullable String rawDescription) {
@@ -278,19 +332,21 @@ final class PoiCommandService {
             return;
         }
         String nextName = rawName.strip();
-        if (!checkNameLength(sender, nextName)) {
+        boolean reset = nextName.isEmpty();
+        if (!reset && !checkNameLength(sender, nextName)) {
             return;
         }
-        PoiMarker updated = context.registry().rename(target.marker().id(), nextName).orElse(null);
+        PoiMarker updated = context.registry().rename(target.marker().id(), reset ? null : nextName).orElse(null);
         if (updated == null) {
             sendReplaced(sender, PoiCommandMessage.POI_NOT_FOUND, "{id}", target.marker().id());
             return;
         }
         context.persistAndPublish();
-        String displayName = target.type() != null ? updated.effectiveDefaultName(target.type()) : nextName;
-        context.send(sender, msg(PoiCommandMessage.RENAMED)
-                .replace("{id}", updated.id())
-                .replace("{name}", displayName));
+        String displayName = target.type() != null ? updated.effectiveDefaultName(target.type()) : (reset ? "" : nextName);
+        sendRendered(sender, reset ? PoiCommandMessage.NAME_RESET : PoiCommandMessage.RENAMED, Map.of(
+                "id", updated.id(),
+                "name", displayName
+        ));
     }
 
     void locale(CommandSender sender, String id, String rawLocale, String rawValue) {
@@ -312,7 +368,7 @@ final class PoiCommandService {
             context.persistAndPublish();
             String displayName = target.type() != null ? updated.effectiveDefaultName(target.type()) : (clear ? "" : value);
             PoiCommandMessage key = clear ? PoiCommandMessage.NAME_RESET : PoiCommandMessage.RENAMED;
-            context.send(sender, msg(key).replace("{id}", updated.id()).replace("{name}", displayName));
+            sendRendered(sender, key, Map.of("id", updated.id(), "name", displayName));
             return;
         }
         if (!PoiSettings.isValidLocaleCode(rawLocale)) {
@@ -328,14 +384,16 @@ final class PoiCommandService {
         }
         context.persistAndPublish();
         if (clear) {
-            context.send(sender, msg(PoiCommandMessage.LOCALE_CLEARED)
-                    .replace("{id}", updated.id())
-                    .replace("{locale}", normalizedLocale));
+            sendRendered(sender, PoiCommandMessage.LOCALE_CLEARED, Map.of(
+                    "id", updated.id(),
+                    "locale", normalizedLocale
+            ));
         } else {
-            context.send(sender, msg(PoiCommandMessage.LOCALE_SET)
-                    .replace("{id}", updated.id())
-                    .replace("{locale}", normalizedLocale)
-                    .replace("{name}", value));
+            sendRendered(sender, PoiCommandMessage.LOCALE_SET, Map.of(
+                    "id", updated.id(),
+                    "locale", normalizedLocale,
+                    "name", value
+            ));
         }
     }
 
@@ -410,12 +468,16 @@ final class PoiCommandService {
             PoiMarker marker = visible.get(i);
             PoiType type = settings.findType(marker.typeId()).orElse(null);
             String name = type != null ? marker.effectiveDefaultName(type) : marker.id();
-            context.send(sender, replaceCoords(msg(PoiCommandMessage.LIST_ENTRY)
-                    .replace("{id}", marker.id())
-                    .replace("{type}", marker.typeId())
-                    .replace("{name}", name)
-                    .replace("{world}", marker.worldName())
-                    .replace("{owner}", marker.ownerName()), marker.x(), marker.y(), marker.z()));
+            sendRendered(sender, PoiCommandMessage.LIST_ENTRY, Map.of(
+                    "id", marker.id(),
+                    "type", marker.typeId(),
+                    "name", name,
+                    "world", marker.worldName(),
+                    "owner", marker.ownerName(),
+                    "x", PoiMarker.formatCoord(marker.x()),
+                    "y", PoiMarker.formatCoord(marker.y()),
+                    "z", PoiMarker.formatCoord(marker.z())
+            ));
         }
         if (page < totalPages) {
             var nextArgs = new StringBuilder();
@@ -439,15 +501,19 @@ final class PoiCommandService {
         String name = target.type() != null ? marker.effectiveDefaultName(target.type()) : marker.id();
         String descText = marker.description() == null ? "-" : marker.description();
         String localesText = marker.locales().isEmpty() ? "-" : marker.locales().toString();
-        context.send(sender, replaceCoords(msg(PoiCommandMessage.INFO)
-                .replace("{id}", marker.id())
-                .replace("{type}", marker.typeId())
-                .replace("{name}", name)
-                .replace("{description}", descText)
-                .replace("{icon}", marker.iconId())
-                .replace("{owner}", marker.ownerName())
-                .replace("{world}", marker.worldName())
-                .replace("{locales}", localesText), marker.x(), marker.y(), marker.z()));
+        sendRendered(sender, PoiCommandMessage.INFO, Map.ofEntries(
+                Map.entry("id", marker.id()),
+                Map.entry("type", marker.typeId()),
+                Map.entry("name", name),
+                Map.entry("description", descText),
+                Map.entry("icon", marker.iconId()),
+                Map.entry("owner", marker.ownerName()),
+                Map.entry("world", marker.worldName()),
+                Map.entry("locales", localesText),
+                Map.entry("x", PoiMarker.formatCoord(marker.x())),
+                Map.entry("y", PoiMarker.formatCoord(marker.y())),
+                Map.entry("z", PoiMarker.formatCoord(marker.z()))
+        ));
     }
 
     void types(CommandSender sender) {
@@ -460,10 +526,11 @@ final class PoiCommandService {
         }
         context.send(sender, msg(PoiCommandMessage.TYPES_HEADER).replace("{count}", Integer.toString(available.size())));
         for (PoiType type : available) {
-            context.send(sender, msg(PoiCommandMessage.TYPES_ENTRY)
-                    .replace("{id}", type.id())
-                    .replace("{name}", type.defaultName())
-                    .replace("{icons}", String.join(", ", type.icons().keySet())));
+            sendRendered(sender, PoiCommandMessage.TYPES_ENTRY, Map.of(
+                    "id", type.id(),
+                    "name", type.defaultName(),
+                    "icons", String.join(", ", type.icons().keySet())
+            ));
         }
     }
 
@@ -481,7 +548,7 @@ final class PoiCommandService {
             sendReplaced(actor.sender(), PoiCommandMessage.POI_NOT_FOUND, "{id}", id);
             return;
         }
-        if (context.findWorld(marker.worldName()) == null) {
+        if (context.findWorld(marker.worldUuid(), marker.worldName()) == null) {
             sendReplaced(actor.sender(), PoiCommandMessage.WORLD_NOT_FOUND, "{world}", marker.worldName());
             return;
         }
@@ -490,13 +557,21 @@ final class PoiCommandService {
                     if (!context.isActive()) {
                         return;
                     }
-                    if (error != null || !Boolean.TRUE.equals(teleported)) {
-                        sendReplaced(actor.sender(), PoiCommandMessage.TELEPORT_FAILED, "{id}", marker.id());
-                        return;
+                    try {
+                        if (error != null || !Boolean.TRUE.equals(teleported)) {
+                            sendReplaced(actor.sender(), PoiCommandMessage.TELEPORT_FAILED, "{id}", marker.id());
+                            return;
+                        }
+                        sendRendered(actor.sender(), PoiCommandMessage.TELEPORTED, Map.of(
+                                "id", marker.id(),
+                                "world", marker.worldName(),
+                                "x", PoiMarker.formatCoord(marker.x()),
+                                "y", PoiMarker.formatCoord(marker.y()),
+                                "z", PoiMarker.formatCoord(marker.z())
+                        ));
+                    } catch (IllegalStateException ignored) {
+                        // Module disabled concurrently during async teleport completion.
                     }
-                    context.send(actor.sender(), replaceCoords(msg(PoiCommandMessage.TELEPORTED)
-                            .replace("{id}", marker.id())
-                            .replace("{world}", marker.worldName()), marker.x(), marker.y(), marker.z()));
                 });
     }
 
@@ -541,7 +616,7 @@ final class PoiCommandService {
     }
 
     private double resolveFee(CommandSender sender, double configuredCost) {
-        if (configuredCost <= 0.0 || PoiPermissions.canBypassCost(sender)) {
+        if (configuredCost <= 0.0 || !context.isEconomyAvailable() || PoiPermissions.canBypassCost(sender)) {
             return 0.0;
         }
         return configuredCost;
@@ -605,16 +680,18 @@ final class PoiCommandService {
     }
 
     private void sendIconNotFound(CommandSender sender, PoiType type, String iconArg) {
-        context.send(sender, msg(PoiCommandMessage.ICON_NOT_FOUND)
-                .replace("{icon}", iconArg)
-                .replace("{type}", type.id())
-                .replace("{icons}", String.join(", ", type.icons().keySet())));
+        sendRendered(sender, PoiCommandMessage.ICON_NOT_FOUND, Map.of(
+                "icon", iconArg,
+                "type", type.id(),
+                "icons", String.join(", ", type.icons().keySet())
+        ));
     }
 
     private void sendLimitReached(CommandSender sender, PoiType type) {
-        context.send(sender, msg(PoiCommandMessage.LIMIT_REACHED)
-                .replace("{limit}", Integer.toString(type.maxPerPlayer()))
-                .replace("{type}", type.id()));
+        sendRendered(sender, PoiCommandMessage.LIMIT_REACHED, Map.of(
+                "limit", Integer.toString(type.maxPerPlayer()),
+                "type", type.id()
+        ));
     }
 
     void sendKey(CommandSender sender, PoiCommandMessage key) {
@@ -626,13 +703,26 @@ final class PoiCommandService {
     }
 
     private void sendReplaced(CommandSender sender, PoiCommandMessage key, String placeholder, String value) {
-        context.send(sender, msg(key).replace(placeholder, value));
+        String bareKey = placeholder.startsWith("{") && placeholder.endsWith("}")
+                ? placeholder.substring(1, placeholder.length() - 1) : placeholder;
+        sendRendered(sender, key, Map.of(bareKey, value));
     }
 
-    private static String replaceCoords(String template, double x, double y, double z) {
-        return template
-                .replace("{x}", PoiMarker.formatCoord(x))
-                .replace("{y}", PoiMarker.formatCoord(y))
-                .replace("{z}", PoiMarker.formatCoord(z));
+    private void sendRendered(CommandSender sender, PoiCommandMessage key, Map<String, String> values) {
+        context.send(sender, renderTemplate(msg(key), values));
+    }
+
+    private static String renderTemplate(String template, Map<String, String> values) {
+        return PLACEHOLDER.matcher(template).replaceAll(match -> {
+            String replacement = values.get(match.group(1));
+            if (replacement == null) {
+                return Matcher.quoteReplacement(match.group());
+            }
+            return Matcher.quoteReplacement(escapeTags(replacement));
+        });
+    }
+
+    private static String escapeTags(String text) {
+        return text.replace("<", "\\<");
     }
 }

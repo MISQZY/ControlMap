@@ -154,6 +154,58 @@ class PoiCommandServiceTest {
                 handler.onTabComplete(creator, dummy, "poi", new String[]{"create", "statue", "icon:"}));
     }
 
+    @Test
+    void rejectsOutOfBoundsCoordsEscapesTagsAndRestrictsOrphanedMarkers() {
+        var statue = new PoiType(
+                "statue", "controlmap.poi.type.statue", Map.of(), Set.of(), Set.of(),
+                "Statue", Map.of(),
+                Map.of("default", new PoiIcon("default", "control-map/poi/statue.png", 16, 32, 32, 32)),
+                "default", "Statues", Map.of(), false, 50, 0, 0, -1, "<strong>{name}</strong>", Map.of()
+        );
+        var messages = new EnumMap<PoiCommandMessage, String>(PoiCommandMessage.class);
+        for (PoiCommandMessage key : PoiCommandMessage.values()) {
+            messages.put(key, key.fallback());
+        }
+        var settings = new PoiSettings(true, 0, 64, Set.of(), Set.of("en"), Map.of("statue", statue), messages);
+        var registry = new PoiRegistry();
+        List<String> sent = new ArrayList<>();
+        var context = new PoiCommandContext() {
+            @Override public PoiSettings settings() { return settings; }
+            @Override public PoiRegistry registry() { return registry; }
+            @Override public void send(CommandSender sender, String message) { sent.add(message); }
+            @Override public void persistAndPublish() {}
+            @Override public @Nullable WorldRef findWorld(String name) { return new WorldRef(UUID.randomUUID(), name); }
+            @Override public boolean teleport(Player player, UUID worldUuid, String worldName, double x, double y, double z) { return true; }
+        };
+        var service = new PoiCommandService(context);
+        UUID aliceId = UUID.randomUUID();
+        UUID worldId = UUID.randomUUID();
+        Player alice = playerProxy(aliceId, "Alice", Set.of("controlmap.poi.type.statue"));
+        var snap = new SenderSnapshot(alice, aliceId, "Alice", worldId, "world", 10, 64, 20);
+
+        // User-controlled '<' and placeholder syntax in name must be escaped / not re-expanded.
+        service.create(snap, "statue", null, "<red>{id}");
+        assertTrue(sent.getLast().contains("\\<red>{id}"));
+
+        // Extreme coordinates are rejected on move.
+        sent.clear();
+        service.moveToCoords(snap, "statue-1", 1e300, 64, 0, null);
+        assertEquals(10.0, registry.find("statue-1").orElseThrow().x());
+        assertTrue(sent.getLast().contains("Usage:"));
+
+        sent.clear();
+        service.moveToCoords(snap, "statue-1", 10, 5000, 20, null);
+        assertEquals(64.0, registry.find("statue-1").orElseThrow().y());
+
+        // Orphaned marker (removed type) allows owner delete, denies owner move/rename.
+        var orphan = new org.misqzy.controlmap.source.poi.model.PoiMarker(
+                "oldtype-1", "oldtype", aliceId, "Alice", worldId, "world", 0, 64, 0,
+                "default", "Old", null, Map.of(), 0L);
+        assertTrue(PoiPermissions.canManage(alice, orphan, null, PoiAction.DELETE));
+        assertTrue(!PoiPermissions.canManage(alice, orphan, null, PoiAction.MOVE));
+        assertTrue(!PoiPermissions.canManage(alice, orphan, null, PoiAction.RENAME));
+    }
+
     private static Player playerProxy(UUID uuid, String name, Set<String> permissions) {
         return (Player) Proxy.newProxyInstance(
                 Player.class.getClassLoader(),

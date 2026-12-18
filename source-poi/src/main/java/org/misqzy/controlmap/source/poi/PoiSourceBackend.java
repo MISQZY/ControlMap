@@ -1,11 +1,11 @@
 package org.misqzy.controlmap.source.poi;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -25,7 +25,6 @@ import org.misqzy.controlmap.core.model.WorldRef;
 import org.misqzy.controlmap.core.module.CaptureSession;
 import org.misqzy.controlmap.core.module.CapturedData;
 import org.misqzy.controlmap.core.module.DebugInfo;
-import org.misqzy.controlmap.core.module.ModuleEnvironment;
 import org.misqzy.controlmap.core.module.SourceContext;
 import org.misqzy.controlmap.core.module.SourceRenderResult;
 import org.misqzy.controlmap.core.util.AsyncFileWriter;
@@ -37,39 +36,44 @@ import org.misqzy.controlmap.source.poi.model.PoiType;
 import org.misqzy.controlmap.source.poi.render.PoiFrameRenderer;
 
 final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
+    private static final @Nullable Method TELEPORT_ASYNC_METHOD = optionalPlayerMethod("teleportAsync", Location.class);
+    private static final @Nullable Method PLAYER_LOCALE_METHOD = optionalPlayerMethod("locale");
+
     private final PoiRegistry registry = new PoiRegistry();
     private final AtomicBoolean dirty = new AtomicBoolean(true);
     private final Object saveLock = new Object();
 
-    private @Nullable SourceContext context;
-    private @Nullable PoiSettings settings;
-    private @Nullable PoiStorage storage;
-    private @Nullable AsyncFileWriter fileWriter;
-    private @Nullable PoiFrameRenderer renderer;
-    private @Nullable PoiEconomyBridge economy;
-    private Set<String> registeredPermissions = Set.of();
-    private boolean active;
+    private volatile @Nullable SourceContext context;
+    private volatile @Nullable PoiSettings settings;
+    private volatile @Nullable PoiStorage storage;
+    private volatile @Nullable AsyncFileWriter fileWriter;
+    private volatile @Nullable PoiFrameRenderer renderer;
+    private volatile @Nullable PoiEconomyBridge economy;
+    private volatile PoiPermissions.RegisteredPermissions registeredPermissions = PoiPermissions.RegisteredPermissions.EMPTY;
+    private volatile boolean active;
 
     void enable(SourceContext context) throws Exception {
         this.context = context;
-        this.settings = PoiSettings.load(
+        PoiSettings loadedSettings = PoiSettings.load(
                 context.moduleDirectory(),
                 context.localization(),
                 context.ignoredWorlds(),
                 context.environment().backupManager(),
                 context.environment().logger());
-        this.storage = new PoiStorage(
+        this.settings = loadedSettings;
+        PoiStorage store = new PoiStorage(
                 context.moduleDirectory(),
                 context.environment().backupManager(),
                 context.environment().logger());
+        this.storage = store;
         this.fileWriter = new AsyncFileWriter("POI", context.environment().logger());
-        this.registry.load(storage.load());
-        this.renderer = new PoiFrameRenderer(settings);
+        this.registry.load(store.load());
+        this.renderer = new PoiFrameRenderer(loadedSettings);
         this.economy = PoiEconomyBridge.open(context.environment().logger());
 
         JavaPlugin plugin = (JavaPlugin) context.environment().pluginHandle();
         this.registeredPermissions = PoiPermissions.registerDynamicPermissions(
-                plugin.getServer().getPluginManager(), settings);
+                plugin.getServer().getPluginManager(), loadedSettings);
 
         PluginCommand poiCommand = plugin.getCommand("poi");
         if (poiCommand != null) {
@@ -84,27 +88,28 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
 
     void disable() {
         active = false;
-        var writer = fileWriter;
+        AsyncFileWriter writer = fileWriter;
         fileWriter = null;
         if (writer != null) {
             writer.flushAndClose();
         }
-        if (context != null) {
-            JavaPlugin plugin = (JavaPlugin) context.environment().pluginHandle();
+        SourceContext ctx = context;
+        context = null;
+        if (ctx != null) {
+            JavaPlugin plugin = (JavaPlugin) ctx.environment().pluginHandle();
             PoiPermissions.unregisterDynamicPermissions(
                     plugin.getServer().getPluginManager(), registeredPermissions);
-            registeredPermissions = Set.of();
+            registeredPermissions = PoiPermissions.RegisteredPermissions.EMPTY;
             PluginCommand poiCommand = plugin.getCommand("poi");
             if (poiCommand != null) {
                 poiCommand.setExecutor(null);
                 poiCommand.setTabCompleter(null);
             }
         }
-        settings = null;
         storage = null;
+        settings = null;
         renderer = null;
         economy = null;
-        context = null;
     }
 
     @Override
@@ -113,19 +118,23 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
     }
 
     boolean hasRenderableLayers() {
-        return renderer != null && !renderer.declaredLayers().isEmpty();
+        PoiFrameRenderer current = renderer;
+        return current != null && !current.declaredLayers().isEmpty();
     }
 
     List<LayerDescriptor> declaredLayers() {
-        return renderer == null ? List.of() : renderer.declaredLayers();
+        PoiFrameRenderer current = renderer;
+        return current == null ? List.of() : current.declaredLayers();
     }
 
     Map<String, IconSpec> declaredIcons() {
-        return renderer == null ? Map.of() : renderer.declaredIcons();
+        PoiFrameRenderer current = renderer;
+        return current == null ? Map.of() : current.declaredIcons();
     }
 
     boolean toolbarButtonRequested() {
-        return settings != null && settings.toolbarButton();
+        PoiSettings current = settings;
+        return current != null && current.toolbarButton();
     }
 
     void requestFullRescan() {
@@ -144,11 +153,12 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
     }
 
     SourceRenderResult processCapture(CapturedData captured) {
-        if (renderer == null) {
+        PoiFrameRenderer currentRenderer = renderer;
+        if (currentRenderer == null) {
             return new SourceRenderResult(Map.of(), 0, 0);
         }
         var poiCaptured = (PoiCapturedData) captured;
-        var worlds = renderer.render(poiCaptured.markers());
+        var worlds = currentRenderer.render(poiCaptured.markers());
         return new SourceRenderResult(worlds, poiCaptured.markers().size(), poiCaptured.markers().size());
     }
 
@@ -157,14 +167,15 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
     }
 
     Optional<DebugInfo> inspectDebug(String query) {
-        if (settings == null) {
+        PoiSettings currentSettings = settings;
+        if (currentSettings == null) {
             return Optional.empty();
         }
         PoiMarker marker = registry.find(query).orElse(null);
         if (marker == null) {
             return Optional.empty();
         }
-        PoiType type = settings.findType(marker.typeId()).orElse(null);
+        PoiType type = currentSettings.findType(marker.typeId()).orElse(null);
         var details = new LinkedHashMap<String, String>();
         details.put("type", marker.typeId());
         details.put("name", type != null ? marker.effectiveDefaultName(type) : marker.id());
@@ -174,7 +185,7 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
                 + PoiMarker.formatCoord(marker.y()) + ", " + PoiMarker.formatCoord(marker.z()));
         details.put("icon", marker.iconId());
         boolean allowed = type != null
-                && !settings.ignoredWorlds().contains(marker.worldName().toLowerCase(java.util.Locale.ROOT))
+                && !currentSettings.ignoredWorlds().contains(marker.worldName().toLowerCase(java.util.Locale.ROOT))
                 && type.isWorldAllowed(marker.worldName());
         details.put("visible", Boolean.toString(allowed));
         return Optional.of(new DebugInfo(marker.id(), PoiSourceModule.ID, details));
@@ -182,10 +193,11 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
 
     @Override
     public PoiSettings settings() {
-        if (settings == null) {
+        PoiSettings current = settings;
+        if (current == null) {
             throw new IllegalStateException("POI module is not enabled");
         }
-        return settings;
+        return current;
     }
 
     @Override
@@ -195,34 +207,36 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
 
     @Override
     public void send(CommandSender sender, String message) {
-        if (context != null) {
-            context.environment().sendMessage(sender, message);
+        SourceContext ctx = context;
+        if (ctx != null) {
+            ctx.environment().sendMessage(sender, message);
         }
     }
 
     @Override
     public void persistAndPublish() {
-        dirty.set(true);
-        var env = context != null ? context.environment() : null;
-        var store = storage;
-        var writer = fileWriter;
-        if (env != null && store != null) {
-            Runnable writeTask = () -> {
-                synchronized (saveLock) {
-                    try {
-                        store.save(registry.all());
-                    } catch (IOException exception) {
-                        env.logger().log(Level.WARNING, "Could not save POI markers to pois.yaml", exception);
-                    }
-                }
-            };
-            if (writer != null) {
-                writer.submitLatest(writeTask);
-            } else {
-                env.runAsync(writeTask);
-            }
-            env.requestRefresh();
+        if (!active) {
+            return;
         }
+        dirty.set(true);
+        SourceContext ctx = context;
+        PoiStorage store = storage;
+        AsyncFileWriter writer = fileWriter;
+        if (ctx == null || store == null || writer == null) {
+            return;
+        }
+        List<PoiMarker> snapshot = registry.all();
+        var env = ctx.environment();
+        writer.submitLatest(() -> {
+            synchronized (saveLock) {
+                try {
+                    store.save(snapshot);
+                } catch (IOException exception) {
+                    env.logger().log(Level.WARNING, "Could not save POI markers to pois.yaml", exception);
+                }
+            }
+        });
+        env.requestRefresh();
     }
 
     @Override
@@ -237,6 +251,15 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
             }
         }
         return world == null ? null : new WorldRef(world.getUID(), world.getName());
+    }
+
+    @Override
+    public @Nullable WorldRef findWorld(UUID uuid, String name) {
+        World byId = Bukkit.getWorld(uuid);
+        if (byId != null) {
+            return new WorldRef(byId.getUID(), byId.getName());
+        }
+        return findWorld(name);
     }
 
     @Override
@@ -255,58 +278,72 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
             return CompletableFuture.completedFuture(false);
         }
         Location target = new Location(world, x, y, z, player.getLocation().getYaw(), player.getLocation().getPitch());
-        try {
-            Object result = Player.class.getMethod("teleportAsync", Location.class).invoke(player, target);
-            if (result instanceof CompletableFuture<?> future) {
-                return future.handle((value, error) -> error == null && Boolean.TRUE.equals(value));
+        if (TELEPORT_ASYNC_METHOD != null) {
+            try {
+                Object result = TELEPORT_ASYNC_METHOD.invoke(player, target);
+                if (result instanceof CompletableFuture<?> future) {
+                    return future.handle((value, error) -> error == null && Boolean.TRUE.equals(value));
+                }
+                return CompletableFuture.completedFuture(true);
+            } catch (ReflectiveOperationException exception) {
+                SourceContext ctx = context;
+                if (ctx != null) {
+                    ctx.environment().logger().log(Level.WARNING, "Could not invoke async teleport for POI", exception);
+                }
+                return CompletableFuture.completedFuture(false);
             }
-            return CompletableFuture.completedFuture(true);
-        } catch (NoSuchMethodException ignored) {
-            return CompletableFuture.completedFuture(player.teleport(target));
-        } catch (ReflectiveOperationException exception) {
-            if (context != null) {
-                context.environment().logger().log(Level.WARNING, "Could not invoke async teleport for POI", exception);
-            }
-            return CompletableFuture.completedFuture(false);
         }
+        return CompletableFuture.completedFuture(player.teleport(target));
+    }
+
+    @Override
+    public boolean isEconomyAvailable() {
+        PoiEconomyBridge econ = economy;
+        return econ != null && econ.isAvailable();
     }
 
     @Override
     public boolean hasFunds(Player player, double amount) {
-        return economy == null || !economy.isAvailable() || economy.has(player, amount);
+        PoiEconomyBridge econ = economy;
+        return econ == null || !econ.isAvailable() || econ.has(player, amount);
     }
 
     @Override
     public boolean chargePlayer(Player player, double amount) {
-        return economy == null || !economy.isAvailable() || economy.withdraw(player, amount);
+        PoiEconomyBridge econ = economy;
+        return econ == null || !econ.isAvailable() || econ.withdraw(player, amount);
     }
 
     @Override
     public void refundPlayer(Player player, double amount) {
-        if (economy != null && economy.isAvailable()) {
-            economy.deposit(player, amount);
+        PoiEconomyBridge econ = economy;
+        if (econ != null && econ.isAvailable()) {
+            econ.deposit(player, amount);
         }
     }
 
     @Override
     public String formatMoney(double amount) {
-        return economy != null && economy.isAvailable()
-                ? economy.format(amount)
+        PoiEconomyBridge econ = economy;
+        return econ != null && econ.isAvailable()
+                ? econ.format(amount)
                 : PoiCommandService.PoiCommandContext.super.formatMoney(amount);
     }
 
     @Override
     public String dialogText(String key, String fallback) {
-        return context != null ? context.localization().text("poi.dialog." + key, fallback) : fallback;
+        SourceContext ctx = context;
+        return ctx != null ? ctx.localization().text("poi.dialog." + key, fallback) : fallback;
     }
 
     @Override
     public String dialogText(Player player, String key, String fallback) {
-        if (context == null) {
+        SourceContext ctx = context;
+        if (ctx == null) {
             return fallback;
         }
         String fullKey = "poi.dialog." + key;
-        Map<String, String> all = context.localization().translations(fullKey);
+        Map<String, String> all = ctx.localization().translations(fullKey);
         if (!all.isEmpty()) {
             String rawLocale = readPlayerLocale(player);
             if (rawLocale != null && !rawLocale.isBlank()) {
@@ -325,7 +362,7 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
                 }
             }
         }
-        return context.localization().text(fullKey, fallback);
+        return ctx.localization().text(fullKey, fallback);
     }
 
     @Override
@@ -334,13 +371,24 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
         return loc == null ? "" : loc;
     }
 
-    private static @Nullable String readPlayerLocale(Player player) {
+    private static @Nullable Method optionalPlayerMethod(String name, Class<?>... params) {
         try {
-            Object loc = Player.class.getMethod("locale").invoke(player);
-            if (loc instanceof java.util.Locale javaLocale) {
-                return javaLocale.toString();
+            return Player.class.getMethod(name, params);
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static @Nullable String readPlayerLocale(Player player) {
+        if (PLAYER_LOCALE_METHOD != null) {
+            try {
+                Object loc = PLAYER_LOCALE_METHOD.invoke(player);
+                if (loc instanceof java.util.Locale javaLocale) {
+                    return javaLocale.toString();
+                }
+            } catch (ReflectiveOperationException ignored) {
             }
-        } catch (ReflectiveOperationException ignored) {
         }
         try {
             return player.getLocale();

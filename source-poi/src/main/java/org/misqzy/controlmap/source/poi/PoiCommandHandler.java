@@ -53,6 +53,9 @@ final class PoiCommandHandler implements CommandExecutor, TabCompleter {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String alias, String[] args) {
+        if (!context.isActive()) {
+            return true;
+        }
         if (args.length == 0) {
             if (sender instanceof Player player && dialogUi.openMainMenu(player)) {
                 return true;
@@ -74,8 +77,10 @@ final class PoiCommandHandler implements CommandExecutor, TabCompleter {
                 }
             }
             case "rename" -> {
-                if (args.length < 3) {
+                if (args.length < 2) {
                     service.sendKey(sender, PoiCommandMessage.USAGE);
+                } else if (args.length == 2) {
+                    service.rename(sender, args[1], "");
                 } else {
                     service.rename(sender, args[1], String.join(" ", Arrays.copyOfRange(args, 2, args.length)));
                 }
@@ -156,10 +161,34 @@ final class PoiCommandHandler implements CommandExecutor, TabCompleter {
                     yield dialogUi.openCreateTypePicker(player);
                 }
                 case "list" -> dialogUi.openList(player, args.length >= 3 ? parsePage(args[2]) : 1);
-                case "edit" -> args.length >= 3 && dialogUi.openEditForm(player, args[2]);
-                case "icon" -> args.length >= 3 && dialogUi.openIconForm(player, args[2]);
-                case "locale" -> args.length >= 3 && dialogUi.openLocaleForm(player, args[2]);
-                case "delete" -> args.length >= 3 && dialogUi.openDeleteConfirm(player, args[2]);
+                case "edit" -> {
+                    if (args.length < 3) {
+                        service.sendKey(player, PoiCommandMessage.USAGE);
+                        yield true;
+                    }
+                    yield dialogUi.openEditForm(player, args[2]);
+                }
+                case "icon" -> {
+                    if (args.length < 3) {
+                        service.sendKey(player, PoiCommandMessage.USAGE);
+                        yield true;
+                    }
+                    yield dialogUi.openIconForm(player, args[2]);
+                }
+                case "locale" -> {
+                    if (args.length < 3) {
+                        service.sendKey(player, PoiCommandMessage.USAGE);
+                        yield true;
+                    }
+                    yield dialogUi.openLocaleForm(player, args[2]);
+                }
+                case "delete" -> {
+                    if (args.length < 3) {
+                        service.sendKey(player, PoiCommandMessage.USAGE);
+                        yield true;
+                    }
+                    yield dialogUi.openDeleteConfirm(player, args[2]);
+                }
                 case "types" -> dialogUi.openTypesView(player);
                 default -> dialogUi.openMarkerMenu(player, args[1]);
             };
@@ -253,6 +282,9 @@ final class PoiCommandHandler implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (!context.isActive()) {
+            return List.of();
+        }
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
             return SUBCOMMANDS.stream()
@@ -264,8 +296,14 @@ final class PoiCommandHandler implements CommandExecutor, TabCompleter {
         String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
         if (args.length == 2) {
             return switch (sub) {
-                case "create", "list" -> context.settings().types().values().stream()
-                        .filter(type -> !sub.equals("create") || PoiPermissions.hasActionPermission(sender, type, PoiAction.CREATE))
+                case "create" -> context.settings().types().values().stream()
+                        .filter(type -> PoiPermissions.hasActionPermission(sender, type, PoiAction.CREATE))
+                        .map(PoiType::id)
+                        .filter(id -> id.startsWith(prefix))
+                        .sorted()
+                        .toList();
+                case "list" -> context.settings().types().values().stream()
+                        .filter(type -> PoiPermissions.hasAnyTypeAccess(sender, type))
                         .map(PoiType::id)
                         .filter(id -> id.startsWith(prefix))
                         .sorted()
@@ -295,6 +333,7 @@ final class PoiCommandHandler implements CommandExecutor, TabCompleter {
         if (args.length == 3) {
             if (sub.equals("create")) {
                 return context.settings().findType(args[1])
+                        .filter(type -> PoiPermissions.hasActionPermission(sender, type, PoiAction.CREATE))
                         .filter(PoiType::supportsMultipleIcons)
                         .map(type -> type.icons().keySet().stream()
                                 .map(id -> "icon:" + id)
@@ -305,7 +344,8 @@ final class PoiCommandHandler implements CommandExecutor, TabCompleter {
             }
             if (sub.equals("icon")) {
                 return context.registry().find(args[1])
-                        .flatMap(marker -> context.settings().findType(marker.typeId()))
+                        .flatMap(marker -> context.settings().findType(marker.typeId())
+                                .filter(type -> PoiPermissions.canManage(sender, marker, type, PoiAction.ICON)))
                         .map(type -> type.icons().keySet().stream()
                                 .filter(id -> id.startsWith(prefix))
                                 .sorted()
@@ -313,15 +353,41 @@ final class PoiCommandHandler implements CommandExecutor, TabCompleter {
                         .orElse(List.of());
             }
             if (sub.equals("locale")) {
+                if (context.registry().find(args[1]).filter(marker -> PoiPermissions.canManage(
+                        sender, marker, context.settings().findType(marker.typeId()).orElse(null), PoiAction.RENAME)).isEmpty()) {
+                    return List.of();
+                }
                 List<String> locales = new ArrayList<>();
                 locales.add("default");
                 locales.addAll(context.settings().availableLocales());
                 return locales.stream().filter(l -> l.startsWith(prefix)).sorted().toList();
             }
+            if (sub.equals("menu") || sub.equals("gui")) {
+                String menuSub = args[1].toLowerCase(Locale.ROOT);
+                return switch (menuSub) {
+                    case "create" -> context.settings().types().values().stream()
+                            .filter(type -> PoiPermissions.hasActionPermission(sender, type, PoiAction.CREATE))
+                            .map(PoiType::id)
+                            .filter(id -> id.startsWith(prefix))
+                            .sorted()
+                            .toList();
+                    case "edit", "locale" -> manageableMarkerIds(sender, PoiAction.RENAME, prefix);
+                    case "icon" -> manageableMarkerIds(sender, PoiAction.ICON, prefix);
+                    case "delete" -> manageableMarkerIds(sender, PoiAction.DELETE, prefix);
+                    default -> List.of();
+                };
+            }
         }
         if (args.length == 6 && sub.equals("move")) {
+            PoiMarker marker = context.registry().find(args[1]).orElse(null);
+            PoiType type = marker == null ? null : context.settings().findType(marker.typeId()).orElse(null);
+            if (marker == null || !PoiPermissions.canManage(sender, marker, type, PoiAction.MOVE)) {
+                return List.of();
+            }
             return Bukkit.getWorlds().stream()
                     .map(World::getName)
+                    .filter(name -> !context.settings().ignoredWorlds().contains(name.toLowerCase(Locale.ROOT)))
+                    .filter(name -> type == null || type.isWorldAllowed(name))
                     .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
                     .sorted()
                     .toList();

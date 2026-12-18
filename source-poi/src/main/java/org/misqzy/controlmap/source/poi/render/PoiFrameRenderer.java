@@ -32,6 +32,8 @@ public final class PoiFrameRenderer {
     private final Map<String, LayerDescriptor> descriptorsByType;
     private final List<LayerDescriptor> orderedDescriptors;
     private final Map<String, IconSpec> declaredIcons;
+    private List<PoiMarker> previousMarkers = List.of();
+    private Map<WorldRef, Map<String, RenderedLayer>> previousResult = Map.of();
 
     public PoiFrameRenderer(PoiSettings settings) {
         this.settings = settings;
@@ -74,6 +76,9 @@ public final class PoiFrameRenderer {
     }
 
     public Map<WorldRef, Map<String, RenderedLayer>> render(List<PoiMarker> markers) {
+        if (markers.equals(previousMarkers)) {
+            return previousResult;
+        }
         Map<WorldRef, Map<String, Map<String, PointMarkerData>>> grouped = new HashMap<>();
         for (PoiMarker marker : markers) {
             if (settings.ignoredWorlds().contains(marker.worldName().toLowerCase(Locale.ROOT))) {
@@ -101,7 +106,9 @@ public final class PoiFrameRenderer {
             });
             result.put(worldRef, Map.copyOf(layers));
         });
-        return Map.copyOf(result);
+        previousMarkers = List.copyOf(markers);
+        previousResult = Map.copyOf(result);
+        return previousResult;
     }
 
     private PointMarkerData createPoint(PoiType type, PoiMarker marker) {

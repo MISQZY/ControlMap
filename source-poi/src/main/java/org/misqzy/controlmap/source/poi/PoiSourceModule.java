@@ -22,7 +22,7 @@ import org.misqzy.controlmap.core.module.TerritorySourceModule;
 public final class PoiSourceModule implements TerritorySourceModule {
     public static final String ID = "poi";
 
-    private @Nullable PoiSourceBackend backend;
+    private volatile @Nullable PoiSourceBackend backend;
 
     @Override
     public String id() {
@@ -42,67 +42,86 @@ public final class PoiSourceModule implements TerritorySourceModule {
     @Override
     public void enable(SourceContext context) throws Exception {
         var instance = new PoiSourceBackend();
-        instance.enable(context);
-        backend = instance;
+        try {
+            instance.enable(context);
+            backend = instance;
+        } catch (Throwable failure) {
+            try {
+                instance.disable();
+            } catch (Throwable ignored) {
+            }
+            throw failure;
+        }
     }
 
     @Override
     public void disable() {
-        if (backend != null) {
-            backend.disable();
-            backend = null;
+        PoiSourceBackend current = backend;
+        backend = null;
+        if (current != null) {
+            current.disable();
         }
     }
 
     @Override
     public boolean isActive() {
-        return backend != null && backend.isActive();
+        PoiSourceBackend current = backend;
+        return current != null && current.isActive();
     }
 
     @Override
     public boolean hasRenderableLayers() {
-        return backend != null && backend.hasRenderableLayers();
+        PoiSourceBackend current = backend;
+        return current != null && current.hasRenderableLayers();
     }
 
     @Override
     public List<LayerDescriptor> declaredLayers() {
-        return backend == null ? List.of() : backend.declaredLayers();
+        PoiSourceBackend current = backend;
+        return current == null ? List.of() : current.declaredLayers();
     }
 
     @Override
     public Map<String, IconSpec> declaredIcons() {
-        return backend == null ? Map.of() : backend.declaredIcons();
+        PoiSourceBackend current = backend;
+        return current == null ? Map.of() : current.declaredIcons();
     }
 
     @Override
     public boolean toolbarButtonRequested() {
-        return backend != null && backend.toolbarButtonRequested();
+        PoiSourceBackend current = backend;
+        return current != null && current.toolbarButtonRequested();
     }
 
     @Override
     public void requestFullRescan() {
-        if (backend != null) {
-            backend.requestFullRescan();
+        PoiSourceBackend current = backend;
+        if (current != null) {
+            current.requestFullRescan();
         }
     }
 
     @Override
     public @Nullable CaptureSession beginCapture(boolean includeMapData, boolean fullDue) {
-        return backend == null ? null : backend.beginCapture(includeMapData, fullDue);
+        PoiSourceBackend current = backend;
+        return current == null ? null : current.beginCapture(includeMapData, fullDue);
     }
 
     @Override
     public SourceRenderResult processCapture(CapturedData captured) {
-        return backend == null ? new SourceRenderResult(Map.of(), 0, 0) : backend.processCapture(captured);
+        PoiSourceBackend current = backend;
+        return current == null ? new SourceRenderResult(Map.of(), 0, 0) : current.processCapture(captured);
     }
 
     @Override
     public List<String> debugCompletions() {
-        return backend == null ? List.of() : backend.debugCompletions();
+        PoiSourceBackend current = backend;
+        return current == null ? List.of() : current.debugCompletions();
     }
 
     @Override
     public Optional<DebugInfo> inspectDebug(String query) {
-        return backend == null ? Optional.empty() : backend.inspectDebug(query);
+        PoiSourceBackend current = backend;
+        return current == null ? Optional.empty() : current.inspectDebug(query);
     }
 }

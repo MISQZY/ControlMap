@@ -2,6 +2,7 @@ package org.misqzy.controlmap.source.poi;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,12 +35,22 @@ import org.misqzy.controlmap.source.poi.PoiDialogSpec.TextField;
  * item headers, wide body layout, multiline inputs, and callback or proxy-safe command actions.
  */
 final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
+    private static final int MIN_DIALOG_PROTOCOL_VERSION = 771; // Minecraft 1.21.6
+    private static final int MAX_COMMAND_INPUT_LENGTH = 200;
+
     private final Logger logger;
     private final BooleanSupplier preferCommandActions;
     private volatile boolean initialized;
     private volatile boolean available;
 
     private @Nullable Method showDialogMethod;
+    private @Nullable Method getProtocolVersionMethod;
+    private @Nullable Class<?> componentClassRef;
+    private @Nullable Class<?> actionButtonClassRef;
+    private @Nullable Class<?> dialogActionClassRef;
+    private @Nullable Method registryFactoryEmptyMethod;
+    private @Nullable Method entryBaseMethod;
+    private @Nullable Method entryTypeMethod;
     private @Nullable Method componentTextMethod;
     private @Nullable Object miniMessageInstance;
     private @Nullable Method miniMessageDeserializeMethod;
@@ -82,30 +93,39 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
     @Override
     public boolean isSupported(Player player) {
         ensureInitialized();
-        return available;
+        if (!available) {
+            return false;
+        }
+        if (getProtocolVersionMethod != null) {
+            try {
+                Object result = getProtocolVersionMethod.invoke(player);
+                if (result instanceof Integer protocol && protocol > 0 && protocol < MIN_DIALOG_PROTOCOL_VERSION) {
+                    return false;
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            }
+        }
+        return true;
     }
 
     @Override
     public boolean show(Player player, Screen screen) {
         ensureInitialized();
-        if (!available || showDialogMethod == null || dialogCreateMethod == null) {
+        if (!available || showDialogMethod == null || dialogCreateMethod == null
+                || registryFactoryEmptyMethod == null || entryBaseMethod == null || entryTypeMethod == null) {
             return false;
         }
         try {
             Object dialogBase = buildDialogBase(screen);
             Object dialogType = buildDialogType(screen);
+            Method emptyMethod = registryFactoryEmptyMethod;
+            Method baseMethod = entryBaseMethod;
+            Method typeMethod = entryTypeMethod;
             Consumer<Object> factoryConsumer = registryFactory -> {
                 try {
-                    Class<?> factoryInterface = findPublicInterface(registryFactory.getClass(),
-                            "io.papermc.paper.registry.RegistryBuilderFactory");
-                    Method emptyMethod = factoryInterface.getMethod("empty");
                     Object entryBuilder = emptyMethod.invoke(registryFactory);
-                    Class<?> entryInterface = findPublicInterface(entryBuilder.getClass(),
-                            "io.papermc.paper.registry.data.dialog.DialogRegistryEntry$Builder");
-                    Class<?> baseClass = Class.forName("io.papermc.paper.registry.data.dialog.DialogBase");
-                    Class<?> typeClass = Class.forName("io.papermc.paper.registry.data.dialog.type.DialogType");
-                    entryInterface.getMethod("base", baseClass).invoke(entryBuilder, dialogBase);
-                    entryInterface.getMethod("type", typeClass).invoke(entryBuilder, dialogType);
+                    baseMethod.invoke(entryBuilder, dialogBase);
+                    typeMethod.invoke(entryBuilder, dialogType);
                 } catch (ReflectiveOperationException exception) {
                     throw new IllegalStateException("Could not populate Paper DialogRegistryEntry", exception);
                 }
@@ -146,8 +166,19 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
                 Class<?> responseClass = Class.forName("io.papermc.paper.dialog.DialogResponseView");
                 Class<?> clickOptionsClass = Class.forName("net.kyori.adventure.text.event.ClickCallback$Options");
                 Class<?> clickEventClass = Class.forName("net.kyori.adventure.text.event.ClickEvent");
+                Class<?> registryFactoryClass = Class.forName("io.papermc.paper.registry.RegistryBuilderFactory");
+                Class<?> entryBuilderClass = Class.forName(
+                        "io.papermc.paper.registry.data.dialog.DialogRegistryEntry$Builder");
+
+                this.componentClassRef = componentClass;
+                this.actionButtonClassRef = actionButtonClass;
+                this.dialogActionClassRef = dialogActionClass;
+                this.registryFactoryEmptyMethod = registryFactoryClass.getMethod("empty");
+                this.entryBaseMethod = entryBuilderClass.getMethod("base", dialogBaseClass);
+                this.entryTypeMethod = entryBuilderClass.getMethod("type", dialogTypeClass);
 
                 this.showDialogMethod = Player.class.getMethod("showDialog", dialogLikeClass);
+                this.getProtocolVersionMethod = optionalMethod(Player.class, "getProtocolVersion");
                 this.componentTextMethod = componentClass.getMethod("text", String.class);
                 initMiniMessage();
 
@@ -186,7 +217,16 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
 
                 Method optionsBuilderMethod = clickOptionsClass.getMethod("builder");
                 Object optionsBuilder = optionsBuilderMethod.invoke(null);
-                this.defaultClickOptions = optionsBuilderMethod.getReturnType().getMethod("build").invoke(optionsBuilder);
+                Class<?> optionsBuilderType = optionsBuilderMethod.getReturnType();
+                Method lifetimeMethod = optionalMethod(optionsBuilderType, "lifetime", Duration.class);
+                if (lifetimeMethod != null) {
+                    lifetimeMethod.invoke(optionsBuilder, Duration.ofMinutes(10));
+                }
+                Method usesMethod = optionalMethod(optionsBuilderType, "uses", int.class);
+                if (usesMethod != null) {
+                    usesMethod.invoke(optionsBuilder, -1); // ClickCallback.UNLIMITED_USES
+                }
+                this.defaultClickOptions = optionsBuilderType.getMethod("build").invoke(optionsBuilder);
 
                 this.available = true;
             } catch (ClassNotFoundException | NoSuchMethodException | LinkageError ignored) {
@@ -250,7 +290,8 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
 
         builderInterface.getMethod("canCloseWithEscape", boolean.class).invoke(builder, true);
         builderInterface.getMethod("pause", boolean.class).invoke(builder, false);
-        applyAfterAction(builder, builderInterface, screen.afterAction());
+        AfterAction effectiveAfter = preferCommandActions.getAsBoolean() ? AfterAction.CLOSE : screen.afterAction();
+        applyAfterAction(builder, builderInterface, effectiveAfter);
         return builderInterface.getMethod("build").invoke(builder);
     }
 
@@ -298,14 +339,21 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
             Class<?> builderType = dialogInputTextMethod.getReturnType();
             builderType.getMethod("width", int.class).invoke(builder, textField.width());
             builderType.getMethod("labelVisible", boolean.class).invoke(builder, true);
-            if (!textField.initial().isEmpty()) {
-                builderType.getMethod("initial", String.class).invoke(builder, textField.initial());
+            boolean commandMode = preferCommandActions.getAsBoolean();
+            String initial = commandMode
+                    ? textField.initial().replace('\r', ' ').replace('\n', ' ')
+                    : textField.initial();
+            if (!initial.isEmpty()) {
+                builderType.getMethod("initial", String.class).invoke(builder, initial);
             }
             if (textField.maxLength() > 0) {
-                builderType.getMethod("maxLength", int.class).invoke(builder, textField.maxLength());
+                int effectiveMax = commandMode
+                        ? Math.min(textField.maxLength(), MAX_COMMAND_INPUT_LENGTH)
+                        : textField.maxLength();
+                builderType.getMethod("maxLength", int.class).invoke(builder, effectiveMax);
             }
             // In command-action mode, disallow newlines so players cannot be kicked for illegal chat characters.
-            if (textField.isMultiline() && !preferCommandActions.getAsBoolean()
+            if (textField.isMultiline() && !commandMode
                     && multilineOptionsClass != null && multilineOptionsCreateMethod != null) {
                 Method multilineMethod = optionalMethod(builderType, "multiline", multilineOptionsClass);
                 if (multilineMethod != null) {
@@ -344,9 +392,8 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
         Object builder = dialogTypeMultiActionMethod.invoke(null, buttons);
         Class<?> builderType = dialogTypeMultiActionMethod.getReturnType();
         builderType.getMethod("columns", int.class).invoke(builder, Math.max(1, multi.columns()));
-        if (multi.exitAction() != null) {
-            Class<?> actionButtonClass = Class.forName("io.papermc.paper.registry.data.dialog.ActionButton");
-            builderType.getMethod("exitAction", actionButtonClass)
+        if (multi.exitAction() != null && actionButtonClassRef != null) {
+            builderType.getMethod("exitAction", actionButtonClassRef)
                     .invoke(builder, buildActionButton(multi.exitAction(), inputKeys));
         }
         return builderType.getMethod("build").invoke(builder);
@@ -355,9 +402,8 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
     private Object buildActionButton(ButtonSpec spec, List<String> inputKeys) throws ReflectiveOperationException {
         Object builder = actionButtonBuilderMethod.invoke(null, component(spec.label()));
         Class<?> builderType = actionButtonBuilderMethod.getReturnType();
-        if (spec.tooltip() != null && !spec.tooltip().isBlank()) {
-            Class<?> componentClass = Class.forName("net.kyori.adventure.text.Component");
-            builderType.getMethod("tooltip", componentClass).invoke(builder, component(spec.tooltip()));
+        if (spec.tooltip() != null && !spec.tooltip().isBlank() && componentClassRef != null) {
+            builderType.getMethod("tooltip", componentClassRef).invoke(builder, component(spec.tooltip()));
         }
         if (spec.width() > 0) {
             builderType.getMethod("width", int.class).invoke(builder, spec.width());
@@ -373,9 +419,8 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
         if (action == null) {
             action = createCommandAction(spec);
         }
-        if (action != null) {
-            Class<?> dialogActionClass = Class.forName("io.papermc.paper.registry.data.dialog.action.DialogAction");
-            builderType.getMethod("action", dialogActionClass).invoke(builder, action);
+        if (action != null && dialogActionClassRef != null) {
+            builderType.getMethod("action", dialogActionClassRef).invoke(builder, action);
         }
         return builderType.getMethod("build").invoke(builder);
     }
@@ -484,12 +529,5 @@ final class PaperPoiDialogBackend implements PoiDialogSpec.Backend {
         } catch (ClassNotFoundException ignored) {
             return null;
         }
-    }
-
-    private static Class<?> findPublicInterface(Class<?> concrete, String expectedName) throws ClassNotFoundException {
-        if (concrete.getName().equals(expectedName)) {
-            return concrete;
-        }
-        return Class.forName(expectedName);
     }
 }

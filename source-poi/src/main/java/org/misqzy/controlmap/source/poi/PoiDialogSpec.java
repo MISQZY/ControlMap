@@ -3,7 +3,6 @@ package org.misqzy.controlmap.source.poi;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.bukkit.Material;
@@ -12,10 +11,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Platform-agnostic declarative specification for Minecraft 1.21.6+ native Dialog screens,
- * rendered by Paper's Dialog API, Spigot's Bungee Dialog API, or gracefully falling back to text commands.
+ * rendered by Paper / Folia's Dialog API or gracefully falling back to text commands.
  * <p>
- * Text strings support Adventure MiniMessage tags (e.g. {@code <gold>}, {@code <bold>}, {@code <gray>});
- * Paper renders them natively via MiniMessage while Spigot converts them to legacy colored components.
+ * Text strings support Adventure MiniMessage tags (e.g. {@code <gold>}, {@code <bold>}, {@code <gray>}).
  */
 final class PoiDialogSpec {
     static final int DEFAULT_BODY_WIDTH = 320;
@@ -89,10 +87,6 @@ final class PoiDialogSpec {
                                    String template, @Nullable BiConsumer<Player, Map<String, String>> callback) {
             return new ButtonSpec(label, tooltip, width, template, true, callback);
         }
-
-        static ButtonSpec close(String label, int width) {
-            return new ButtonSpec(label, null, width, null, false, null);
-        }
     }
 
     sealed interface Screen permits MultiActionScreen, ConfirmScreen {
@@ -142,7 +136,7 @@ final class PoiDialogSpec {
         boolean show(Player player, Screen screen);
     }
 
-    private static final Pattern MINI_TAG = Pattern.compile("(?<!\\\\)</?([a-z_]+)>");
+    private static final Pattern MINI_TAG_NAME = Pattern.compile("[a-z_]+");
 
     /**
      * Escapes literal user-entered text so MiniMessage tags inside marker names or descriptions
@@ -156,51 +150,72 @@ final class PoiDialogSpec {
     }
 
     static String stripTags(@Nullable String miniMessage) {
-        if (miniMessage == null || miniMessage.isEmpty()) {
-            return "";
-        }
-        return MINI_TAG.matcher(miniMessage).replaceAll("")
-                .replace("\\<", "<")
-                .replace("\\\\", "\\");
+        return parseMiniMessage(miniMessage, false);
     }
 
     static String toLegacy(@Nullable String miniMessage) {
+        return parseMiniMessage(miniMessage, true);
+    }
+
+    private static String parseMiniMessage(@Nullable String miniMessage, boolean legacyCodes) {
         if (miniMessage == null || miniMessage.isEmpty()) {
             return "";
         }
-        Matcher matcher = MINI_TAG.matcher(miniMessage);
         StringBuilder out = new StringBuilder(miniMessage.length());
-        while (matcher.find()) {
-            String full = matcher.group();
-            boolean closing = full.startsWith("</");
-            String tag = matcher.group(1);
-            String replacement = closing ? "§r" : switch (tag) {
-                case "black" -> "§0";
-                case "dark_blue" -> "§1";
-                case "dark_green" -> "§2";
-                case "dark_aqua" -> "§3";
-                case "dark_red" -> "§4";
-                case "dark_purple" -> "§5";
-                case "gold" -> "§6";
-                case "gray" -> "§7";
-                case "dark_gray" -> "§8";
-                case "blue" -> "§9";
-                case "green" -> "§a";
-                case "aqua" -> "§b";
-                case "red" -> "§c";
-                case "light_purple" -> "§d";
-                case "yellow" -> "§e";
-                case "white" -> "§f";
-                case "bold", "b" -> "§l";
-                case "italic", "i" -> "§o";
-                case "underlined", "u" -> "§n";
-                case "strikethrough", "st" -> "§m";
-                case "reset" -> "§r";
-                default -> "";
-            };
-            matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        int len = miniMessage.length();
+        for (int i = 0; i < len; i++) {
+            char c = miniMessage.charAt(i);
+            if (c == '\\' && i + 1 < len) {
+                char next = miniMessage.charAt(i + 1);
+                if (next == '\\' || next == '<') {
+                    out.append(next);
+                    i++;
+                    continue;
+                }
+            }
+            if (c == '<') {
+                int close = miniMessage.indexOf('>', i + 1);
+                if (close > i + 1) {
+                    boolean closing = miniMessage.charAt(i + 1) == '/';
+                    String tag = miniMessage.substring(closing ? i + 2 : i + 1, close);
+                    if (MINI_TAG_NAME.matcher(tag).matches()) {
+                        if (legacyCodes) {
+                            out.append(closing ? "§r" : legacyCodeFor(tag));
+                        }
+                        i = close;
+                        continue;
+                    }
+                }
+            }
+            out.append(c);
         }
-        matcher.appendTail(out);
-        return out.toString().replace("\\<", "<").replace("\\\\", "\\");
+        return out.toString();
+    }
+
+    private static String legacyCodeFor(String tag) {
+        return switch (tag) {
+            case "black" -> "§0";
+            case "dark_blue" -> "§1";
+            case "dark_green" -> "§2";
+            case "dark_aqua" -> "§3";
+            case "dark_red" -> "§4";
+            case "dark_purple" -> "§5";
+            case "gold" -> "§6";
+            case "gray" -> "§7";
+            case "dark_gray" -> "§8";
+            case "blue" -> "§9";
+            case "green" -> "§a";
+            case "aqua" -> "§b";
+            case "red" -> "§c";
+            case "light_purple" -> "§d";
+            case "yellow" -> "§e";
+            case "white" -> "§f";
+            case "bold", "b" -> "§l";
+            case "italic", "i" -> "§o";
+            case "underlined", "u" -> "§n";
+            case "strikethrough", "st" -> "§m";
+            case "reset" -> "§r";
+            default -> "";
+        };
     }
 }

@@ -238,6 +238,51 @@ class PoiDialogAndFeaturesTest {
                 Set.of(), Set.of("en"), Map.of("statue", statue), defaultMessages());
         assertTrue(proxySettings.effectiveDialogsEnabled());
         assertTrue(proxySettings.preferCommandDialogs());
+
+        // Trailing backslash in MiniMessage helpers must not throw StringIndexOutOfBoundsException.
+        assertEquals("foo\\", PoiDialogSpec.stripTags("foo\\"));
+        assertEquals("foo\\", PoiDialogSpec.toLegacy("foo\\"));
+        assertEquals("a <gold>b", PoiDialogSpec.stripTags(PoiDialogSpec.escapeMiniMessage("a <gold>b")));
+    }
+
+    @Test
+    void doesNotChargeOrEmitChargedMessageWhenEconomyUnavailableAndValidatesIconPaths() {
+        var statue = new PoiType(
+                "statue", "controlmap.poi.type.statue", Map.of(), Set.of(), Set.of(),
+                "Statue", Map.of(),
+                Map.of("default", new PoiIcon("default", "control-map/poi/statue.png", 16, 32, 32, 32)),
+                "default", "Statues", Map.of(), false, 50, 0, 0, -1, "<strong>{name}</strong>", Map.of(),
+                50.0, 25.0
+        );
+        var settings = new PoiSettings(true, true, 0, 64, 160, Set.of(), Set.of("en"),
+                Map.of("statue", statue), defaultMessages());
+        var registry = new PoiRegistry();
+        List<String> sent = new ArrayList<>();
+        var context = new PoiCommandContext() {
+            @Override public PoiSettings settings() { return settings; }
+            @Override public PoiRegistry registry() { return registry; }
+            @Override public void send(CommandSender sender, String message) { sent.add(message); }
+            @Override public void persistAndPublish() {}
+            @Override public @Nullable WorldRef findWorld(String name) { return new WorldRef(UUID.randomUUID(), name); }
+            @Override public boolean teleport(Player player, UUID worldUuid, String worldName, double x, double y, double z) { return true; }
+            @Override public boolean isEconomyAvailable() { return false; }
+        };
+        UUID uid = UUID.randomUUID();
+        UUID wid = UUID.randomUUID();
+        Player player = playerProxy(uid, "Alex", Set.of("controlmap.poi.type.statue"));
+        var snap = new SenderSnapshot(player, uid, "Alex", wid, "world", 1, 64, 1);
+
+        new PoiCommandService(context).create(snap, "statue", null, "FreeStatue", null);
+        assertEquals(1, registry.all().size());
+        assertFalse(sent.stream().anyMatch(m -> m.toLowerCase().contains("charged")));
+
+        // Query / fragment / traversal icon paths must be rejected.
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> PoiSettings.normalizeIconPath("control-map/poi/a.png?x=1"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> PoiSettings.normalizeIconPath("control-map/poi/a.png#frag"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> PoiSettings.normalizeIconPath("../escape.png"));
     }
 
     private static Map<PoiCommandMessage, String> defaultMessages() {

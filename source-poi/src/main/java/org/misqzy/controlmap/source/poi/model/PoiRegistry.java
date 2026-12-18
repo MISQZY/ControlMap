@@ -1,6 +1,7 @@
 package org.misqzy.controlmap.source.poi.model;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -16,11 +17,15 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PoiRegistry {
     private final Map<String, PoiMarker> markers = new LinkedHashMap<>();
+    private final Map<String, Integer> nextCounters = new HashMap<>();
 
     public synchronized void load(Collection<PoiMarker> initial) {
         markers.clear();
+        nextCounters.clear();
         for (PoiMarker marker : initial) {
-            markers.put(marker.id().toLowerCase(Locale.ROOT), marker);
+            String key = marker.id().toLowerCase(Locale.ROOT);
+            markers.put(key, marker);
+            recordObservedId(marker.typeId(), key);
         }
     }
 
@@ -146,12 +151,28 @@ public final class PoiRegistry {
         return changed;
     }
 
+    private void recordObservedId(String typeId, String lowerId) {
+        String typeKey = typeId.toLowerCase(Locale.ROOT);
+        String prefix = typeKey + "-";
+        if (lowerId.startsWith(prefix)) {
+            try {
+                int num = Integer.parseInt(lowerId.substring(prefix.length()));
+                if (num > 0) {
+                    nextCounters.merge(typeKey, num + 1, Math::max);
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+    }
+
     private String nextId(String typeId) {
-        String prefix = typeId.toLowerCase(Locale.ROOT) + "-";
-        int index = 1;
+        String typeKey = typeId.toLowerCase(Locale.ROOT);
+        String prefix = typeKey + "-";
+        int index = Math.max(1, nextCounters.getOrDefault(typeKey, 1));
         while (markers.containsKey(prefix + index)) {
             index++;
         }
+        nextCounters.put(typeKey, index + 1);
         return prefix + index;
     }
 }

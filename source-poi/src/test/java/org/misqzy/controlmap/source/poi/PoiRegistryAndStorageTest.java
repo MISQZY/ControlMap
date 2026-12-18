@@ -84,5 +84,13 @@ class PoiRegistryAndStorageTest {
         List<PoiMarker> resilient = storage.load();
         assertEquals(1, resilient.size());
         assertEquals("good-1", resilient.getFirst().id());
+
+        // Deleting an older marker must never recycle its numeric ID.
+        var freshRegistry = new PoiRegistry();
+        freshRegistry.load(List.of(loadedFirst));
+        assertTrue(freshRegistry.delete("statue-1").isPresent());
+        PoiMarker next = freshRegistry.tryCreate(statueType, owner, "Alex", world, "world",
+                20, 64, 30, "Next", "default", true).orElseThrow();
+        assertEquals("statue-2", next.id());
     }
 }

@@ -207,7 +207,10 @@ final class PoiDialogUi {
                 "<gray>" + esc(t(player, "tip-text-help", "Show classic /poi chat commands")) + "</gray>",
                 GRID_BUTTON,
                 "poi text",
-                (p, inputs) -> service.sendKey(p, PoiCommandMessage.USAGE)
+                (p, inputs) -> {
+                    closeDialogSafely(p);
+                    service.sendKey(p, PoiCommandMessage.USAGE);
+                }
         ));
 
         return new MultiActionScreen(
@@ -230,7 +233,7 @@ final class PoiDialogUi {
         List<ButtonSpec> actions = new ArrayList<>();
         for (PoiType type : creatable) {
             int ownedCount = countOwnedOfType(player, type.id());
-            boolean hasCost = type.createCost() > 0 && !PoiPermissions.canBypassCost(player);
+            boolean hasCost = context.isEconomyAvailable() && type.createCost() > 0 && !PoiPermissions.canBypassCost(player);
             String typeLabel = localizedTypeName(player, type);
             String label = "<gold><bold>" + esc(typeLabel) + "</bold></gold>"
                     + (hasCost ? " <yellow>· " + esc(context.formatMoney(type.createCost())) + "</yellow>" : "");
@@ -291,7 +294,7 @@ final class PoiDialogUi {
                 .append(esc(type.id())).append("]</dark_gray>");
         header.append("\n<gray>").append(esc(t(player, "field-location", "Location"))).append(":</gray> <aqua>")
                 .append(esc(formatPlayerPosition(player))).append("</aqua>");
-        if (type.createCost() > 0 && !PoiPermissions.canBypassCost(player)) {
+        if (context.isEconomyAvailable() && type.createCost() > 0 && !PoiPermissions.canBypassCost(player)) {
             header.append("\n<gray>").append(esc(t(player, "field-cost", "Cost"))).append(":</gray> <yellow>")
                     .append(esc(context.formatMoney(type.createCost()))).append("</yellow>");
         }
@@ -371,6 +374,7 @@ final class PoiDialogUi {
             actions.add(ButtonSpec.command("<yellow>" + esc(t(player, "btn-next", "Next")) + " ▶</yellow>", null, GRID_BUTTON,
                     "poi menu list " + next, (p, values) -> openList(p, next)));
         }
+        boolean fallbackBackOnly = false;
         if (actions.isEmpty()) {
             if (!creatableTypes(player).isEmpty()) {
                 actions.add(ButtonSpec.command(
@@ -382,6 +386,7 @@ final class PoiDialogUi {
                 ));
             } else {
                 actions.add(backButton(player, "poi menu", (p, values) -> openMainMenu(p)));
+                fallbackBackOnly = true;
             }
         }
 
@@ -397,7 +402,7 @@ final class PoiDialogUi {
                 List.of(),
                 actions,
                 actions.size() == 1 ? 1 : 2,
-                backButton(player, "poi menu", (p, values) -> openMainMenu(p)),
+                fallbackBackOnly ? null : backButton(player, "poi menu", (p, values) -> openMainMenu(p)),
                 AfterAction.NONE
         );
     }
@@ -459,7 +464,7 @@ final class PoiDialogUi {
         if (PoiPermissions.canManage(player, marker, type, PoiAction.MOVE)) {
             String moveTip = "<yellow>" + esc(t(player, "tip-move-here", "Move this marker to your current location")) + "</yellow>"
                     + "\n<gray>" + esc(formatPlayerPosition(player)) + "</gray>";
-            if (type != null && type.moveCost() > 0 && !PoiPermissions.canBypassCost(player)) {
+            if (context.isEconomyAvailable() && type != null && type.moveCost() > 0 && !PoiPermissions.canBypassCost(player)) {
                 moveTip += "\n<gray>" + esc(t(player, "field-cost", "Cost")) + ":</gray> <yellow>"
                         + esc(context.formatMoney(type.moveCost())) + "</yellow>";
             }
@@ -495,8 +500,10 @@ final class PoiDialogUi {
                     (p, values) -> openDeleteConfirm(p, marker.id())
             ));
         }
+        boolean fallbackBackOnly = false;
         if (actions.isEmpty()) {
             actions.add(backButton(player, "poi menu list 1", (p, values) -> openList(p, 1)));
+            fallbackBackOnly = true;
         }
 
         return new MultiActionScreen(
@@ -505,7 +512,7 @@ final class PoiDialogUi {
                 List.of(),
                 actions,
                 actions.size() == 1 ? 1 : 2,
-                backButton(player, "poi menu list 1", (p, values) -> openList(p, 1)),
+                fallbackBackOnly ? null : backButton(player, "poi menu list 1", (p, values) -> openList(p, 1)),
                 AfterAction.NONE
         );
     }
@@ -534,10 +541,14 @@ final class PoiDialogUi {
                 (p, values) -> {
                     String nextName = values.getOrDefault("name", "").strip();
                     String nextDesc = values.getOrDefault("description", "").strip();
-                    if (!nextName.isEmpty()) {
+                    String nextNameOrNull = nextName.isEmpty() ? null : nextName;
+                    String nextDescOrNull = nextDesc.isEmpty() ? null : nextDesc;
+                    if (!java.util.Objects.equals(nextNameOrNull, marker.customName())) {
                         service.rename(p, marker.id(), nextName);
                     }
-                    service.setDescription(p, marker.id(), nextDesc.isEmpty() ? null : nextDesc);
+                    if (!java.util.Objects.equals(nextDescOrNull, marker.description())) {
+                        service.setDescription(p, marker.id(), nextDescOrNull);
+                    }
                     openMarkerMenu(p, marker.id());
                 }
         ));
@@ -708,7 +719,7 @@ final class PoiDialogUi {
                     line.append(" <gray>· ").append(esc(t(player, "field-limit", "Limit"))).append(":</gray> <yellow>")
                             .append(countOwnedOfType(player, type.id())).append("/").append(type.maxPerPlayer()).append("</yellow>");
                 }
-                if (type.createCost() > 0) {
+                if (context.isEconomyAvailable() && type.createCost() > 0) {
                     line.append(" <gray>· ").append(esc(t(player, "field-cost", "Cost"))).append(":</gray> <yellow>")
                             .append(esc(context.formatMoney(type.createCost()))).append("</yellow>");
                 }
@@ -725,8 +736,10 @@ final class PoiDialogUi {
                     (p, values) -> openCreateForm(p, type)
             ));
         }
+        boolean fallbackBackOnly = false;
         if (actions.isEmpty()) {
             actions.add(backButton(player, "poi menu", (p, values) -> openMainMenu(p)));
+            fallbackBackOnly = true;
         }
         return new MultiActionScreen(
                 "<yellow><bold>" + esc(t(player, "types-title", "Available POI Types")) + "</bold></yellow>",
@@ -734,7 +747,7 @@ final class PoiDialogUi {
                 List.of(),
                 actions,
                 actions.size() == 1 ? 1 : 2,
-                backButton(player, "poi menu", (p, values) -> openMainMenu(p)),
+                fallbackBackOnly ? null : backButton(player, "poi menu", (p, values) -> openMainMenu(p)),
                 AfterAction.NONE
         );
     }

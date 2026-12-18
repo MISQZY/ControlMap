@@ -119,7 +119,11 @@ final class PoiEconomyBridge {
             return;
         }
         try {
-            depositMethod.invoke(economy, player, amount);
+            Object response = depositMethod.invoke(economy, player, amount);
+            if (response != null && responseSuccessMethod != null
+                    && !Boolean.TRUE.equals(responseSuccessMethod.invoke(response))) {
+                logger.log(Level.WARNING, "Vault economy refund returned unsuccessful response for " + player.getName());
+            }
         } catch (ReflectiveOperationException exception) {
             logger.log(Level.WARNING, "Vault economy refund failed", exception);
         }

@@ -50,6 +50,7 @@ public final class PoiStorage {
 
     private List<PoiMarker> readMarkers(Path source) throws IOException, InvalidConfigurationException {
         var yaml = new YamlConfiguration();
+        yaml.options().pathSeparator('/');
         yaml.load(source.toFile());
         ConfigurationSection section = yaml.getConfigurationSection("pois");
         if (section == null) {
@@ -96,6 +97,7 @@ public final class PoiStorage {
 
     public synchronized void save(Collection<PoiMarker> markers) throws IOException {
         var yaml = new YamlConfiguration();
+        yaml.options().pathSeparator('/');
         yaml.set(SafeDataFile.SCHEMA_VERSION_KEY, SCHEMA_VERSION);
         ConfigurationSection root = yaml.createSection("pois");
         for (PoiMarker marker : markers) {

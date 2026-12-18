@@ -78,7 +78,7 @@ public record PoiSettings(
         return "command".equals(dialogMode);
     }
 
-    public static String normalizeDialogMode(String raw) {
+    public static String normalizeDialogMode(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return "auto";
         }
@@ -93,6 +93,7 @@ public record PoiSettings(
     private static final String CONFIG_FILE = "config.yaml";
     private static final String TYPES_FILE = "poi-types.yaml";
     private static final String LOCALE_CODE = "[a-z]{2,3}(?:_[a-z0-9]{2,8})*";
+    private static final String SAFE_ID = "[a-z0-9][a-z0-9_-]*";
     private static final String DEFAULT_POPUP = "<strong>{name}</strong>{{#description}}<br>{description}{{/description}}<br>{type}<br>Owner: {owner}";
 
     public Optional<PoiType> findType(String id) {
@@ -165,7 +166,7 @@ public record PoiSettings(
         );
     }
 
-    private static Map<String, PoiType> loadTypes(ConfigurationSection section, LocalizationBundle localization) {
+    private static Map<String, PoiType> loadTypes(@Nullable ConfigurationSection section, LocalizationBundle localization) {
         if (section == null) {
             return Map.of();
         }
@@ -177,6 +178,9 @@ public record PoiSettings(
                 throw new IllegalArgumentException("types." + rawKey + " must be a configuration section");
             }
             String id = rawKey.strip().toLowerCase(Locale.ROOT);
+            if (!id.matches(SAFE_ID)) {
+                throw new IllegalArgumentException("Invalid POI type id: '" + rawKey + "' (allowed: a-z, 0-9, _, -)");
+            }
             types.put(id, loadType(id, typeSec, defaultSorting++, localization));
         }
         return types;
@@ -214,13 +218,15 @@ public record PoiSettings(
         int layerSorting = layerSec != null ? layerSec.getInt("sorting", defaultSorting) : defaultSorting;
 
         ConfigurationSection distanceSec = typeSec.getConfigurationSection("distance");
-        double minDistance = distanceSec != null ? distanceSec.getDouble("min", 0.0) : 0.0;
-        double maxDistance = distanceSec != null ? distanceSec.getDouble("max", 0.0) : 0.0;
+        double rawMinDist = distanceSec != null ? distanceSec.getDouble("min", 0.0) : 0.0;
+        double rawMaxDist = distanceSec != null ? distanceSec.getDouble("max", 0.0) : 0.0;
+        double minDistance = Double.isFinite(rawMinDist) ? Math.max(0.0, rawMinDist) : 0.0;
+        double maxDistance = Double.isFinite(rawMaxDist) ? Math.max(0.0, rawMaxDist) : 0.0;
 
         String popupKey = optionalString(typeSec, "popup", "poi.types." + id + ".popup");
         Map<String, String> popupLocales = localization.translations(popupKey);
         String popup = localization.findText(popupKey)
-                .orElse(popupLocales.isEmpty() && !typeSec.contains("popup", true) ? DEFAULT_POPUP : popupKey);
+                .orElse(typeSec.contains("popup", true) ? popupKey : DEFAULT_POPUP);
 
         Map<String, PoiIcon> icons = loadIcons(id, typeSec);
         String defaultIcon = optionalString(typeSec, "default-icon", icons.keySet().iterator().next())
@@ -260,6 +266,9 @@ public record PoiSettings(
         Map<String, PoiIcon> icons = new LinkedHashMap<>();
         for (String rawIconId : iconsSec.getKeys(false)) {
             String iconId = rawIconId.strip().toLowerCase(Locale.ROOT);
+            if (!iconId.matches(SAFE_ID)) {
+                throw new IllegalArgumentException("Invalid POI icon id '" + rawIconId + "' for type '" + typeId + "'");
+            }
             ConfigurationSection iconSec = iconsSec.getConfigurationSection(rawIconId);
             if (iconSec == null) {
                 throw new IllegalArgumentException("types." + typeId + ".icons." + rawIconId + " must be a section");
@@ -271,14 +280,14 @@ public record PoiSettings(
             String path = normalizeIconPath(rawPath);
             int anchorX = iconSec.getInt("anchor-x", 16);
             int anchorY = iconSec.getInt("anchor-y", 32);
-            int width = iconSec.getInt("width", 0);
-            int height = iconSec.getInt("height", 0);
+            int width = Math.max(0, iconSec.getInt("width", 0));
+            int height = Math.max(0, iconSec.getInt("height", 0));
             icons.put(iconId, new PoiIcon(iconId, path, anchorX, anchorY, width, height));
         }
         return icons;
     }
 
-    static String normalizeIconPath(String rawPath) {
+    public static String normalizeIconPath(String rawPath) {
         String normalized = rawPath.strip().replace('\\', '/');
         while (normalized.startsWith("./")) {
             normalized = normalized.substring(2);
@@ -286,7 +295,9 @@ public record PoiSettings(
         try {
             URI uri = URI.create(normalized);
             String path = uri.getPath();
-            if (uri.isAbsolute() || uri.getRawAuthority() != null || path == null || path.isBlank()
+            if (uri.isAbsolute() || uri.getRawAuthority() != null
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || path == null || path.isBlank()
                     || path.startsWith("/") || Arrays.asList(path.split("/")).contains("..")) {
                 throw new IllegalArgumentException("Invalid POI icon path: " + rawPath);
             }

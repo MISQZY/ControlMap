@@ -47,52 +47,63 @@ final class PoiPermissions {
         return isAdmin(sender) || sender.hasPermission(TELEPORT);
     }
 
-    static Set<String> registerDynamicPermissions(PluginManager pluginManager, PoiSettings settings) {
+    record RegisteredPermissions(Set<String> registeredNodes, Set<String> wildcardChildren) {
+        static final RegisteredPermissions EMPTY = new RegisteredPermissions(Set.of(), Set.of());
+    }
+
+    static RegisteredPermissions registerDynamicPermissions(PluginManager pluginManager, PoiSettings settings) {
         Set<String> registered = new LinkedHashSet<>();
+        Set<String> wildcardChildren = new LinkedHashSet<>();
         Permission wildcard = pluginManager.getPermission(TYPE_WILDCARD);
         boolean wildcardChanged = false;
         for (PoiType type : settings.types().values()) {
             wildcardChanged |= registerNode(pluginManager, wildcard, type.permission(),
-                    "Manage POI markers of type " + type.id(), registered);
+                    "Manage POI markers of type " + type.id(), registered, wildcardChildren);
             for (PoiAction action : PoiAction.values()) {
                 String actionPerm = type.permissionFor(action);
                 if (!actionPerm.equals(type.permission())) {
                     wildcardChanged |= registerNode(pluginManager, wildcard, actionPerm,
-                            "Action '" + action.key() + "' for POI type " + type.id(), registered);
+                            "Action '" + action.key() + "' for POI type " + type.id(), registered, wildcardChildren);
                 }
             }
         }
         if (wildcard != null && wildcardChanged) {
             wildcard.recalculatePermissibles();
         }
-        return Set.copyOf(registered);
+        return new RegisteredPermissions(Set.copyOf(registered), Set.copyOf(wildcardChildren));
     }
 
-    static void unregisterDynamicPermissions(PluginManager pluginManager, Set<String> registered) {
-        if (registered.isEmpty()) {
+    static void unregisterDynamicPermissions(PluginManager pluginManager, RegisteredPermissions registered) {
+        if (registered.registeredNodes().isEmpty() && registered.wildcardChildren().isEmpty()) {
             return;
         }
         Permission wildcard = pluginManager.getPermission(TYPE_WILDCARD);
         boolean wildcardChanged = false;
-        for (String name : registered) {
+        for (String name : registered.registeredNodes()) {
             pluginManager.removePermission(name);
-            if (wildcard != null && wildcard.getChildren().remove(name) != null) {
-                wildcardChanged = true;
-            }
         }
-        if (wildcard != null && wildcardChanged) {
-            wildcard.recalculatePermissibles();
+        if (wildcard != null) {
+            for (String child : registered.wildcardChildren()) {
+                if (wildcard.getChildren().remove(child) != null) {
+                    wildcardChanged = true;
+                }
+            }
+            if (wildcardChanged) {
+                wildcard.recalculatePermissibles();
+            }
         }
     }
 
     private static boolean registerNode(PluginManager pluginManager, @Nullable Permission wildcard,
-                                        String name, String description, Set<String> registered) {
+                                        String name, String description,
+                                        Set<String> registered, Set<String> wildcardChildren) {
         if (pluginManager.getPermission(name) == null) {
             pluginManager.addPermission(new Permission(name, description, PermissionDefault.OP, Map.of()));
             registered.add(name);
         }
         if (wildcard != null && !wildcard.getChildren().containsKey(name)) {
             wildcard.getChildren().put(name, true);
+            wildcardChildren.add(name);
             return true;
         }
         return false;
@@ -130,7 +141,12 @@ final class PoiPermissions {
         if (isAdmin(sender)) {
             return true;
         }
-        if (type != null) {
+        if (type == null) {
+            // Orphaned markers (type removed from config) can only be inspected or deleted by owners/managers.
+            if (action != null && action != PoiAction.DELETE) {
+                return false;
+            }
+        } else {
             boolean allowed = action == null
                     ? hasAnyTypeAccess(sender, type)
                     : hasActionPermission(sender, type, action);
