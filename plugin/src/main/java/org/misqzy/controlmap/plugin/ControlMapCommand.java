@@ -216,6 +216,26 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
             context.send(sender, settings.commandMessages().get(CommandMessage.STATUS_ERROR)
                     .replace("{error}", escapeTags(lastError)));
         }
+        UpdateChecker.UpdateStatus updateStatus = context.updateStatus();
+        if (updateStatus != null) {
+            switch (updateStatus.state()) {
+                case UPDATE_AVAILABLE -> {
+                    UpdateChecker.ReleaseInfo release = updateStatus.availableUpdate();
+                    if (release != null) {
+                        context.send(sender, settings.commandMessages().get(CommandMessage.STATUS_UPDATE_AVAILABLE)
+                                .replace("{latest}", escapeTags(release.version()))
+                                .replace("{current}", escapeTags(updateStatus.currentVersion()))
+                                .replace("{url}", escapeTags(release.url())));
+                    }
+                }
+                case UP_TO_DATE -> context.send(sender, settings.commandMessages().get(CommandMessage.STATUS_UPDATE_UP_TO_DATE)
+                        .replace("{current}", escapeTags(updateStatus.currentVersion())));
+                case CHECKING -> context.send(sender, settings.commandMessages().get(CommandMessage.STATUS_UPDATE_CHECKING)
+                        .replace("{current}", escapeTags(updateStatus.currentVersion())));
+                case DISABLED, FAILED -> {
+                }
+            }
+        }
     }
 
     private void sendModules(CommandSender sender) {
@@ -325,6 +345,10 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
         default List<String> listExportFiles() {
             return List.of();
         }
+
+        default UpdateChecker.@Nullable UpdateStatus updateStatus() {
+            return null;
+        }
     }
 
     private record PluginControlContext(ControlMapPlugin plugin) implements ControlContext {
@@ -428,6 +452,11 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
         @Override
         public List<String> listExportFiles() {
             return plugin.listExportFiles();
+        }
+
+        @Override
+        public UpdateChecker.UpdateStatus updateStatus() {
+            return plugin.updateStatus();
         }
     }
 }

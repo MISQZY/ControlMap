@@ -174,6 +174,41 @@ class ControlMapCommandTest {
         assertTrue(sent.getLast().contains(settings.commandMessages().get(CommandMessage.MODULES_NONE)));
     }
 
+    @Test
+    void showsUpdateCheckerStatusInStatusCommand() throws Exception {
+        CoreSettings settings = CoreSettings.load(directory);
+        List<String> sent = new ArrayList<>();
+        var update = new UpdateChecker.UpdateStatus(
+                UpdateChecker.CheckState.UPDATE_AVAILABLE,
+                "1.0.0",
+                new UpdateChecker.ReleaseInfo("1.2.0", "https://github.com/MISQZY/ControlMap/releases/tag/v1.2.0")
+        );
+        var ctx = new ControlMapCommand.ControlContext() {
+            @Override public CoreSettings settings() { return settings; }
+            @Override public void send(CommandSender sender, CommandMessage key) { sent.add(settings.commandMessages().get(key)); }
+            @Override public void send(CommandSender sender, String message) { sent.add(message); }
+            @Override public void reloadSettings(CommandSender sender) {}
+            @Override public boolean requestFullRescan() { return true; }
+            @Override public ControlMapEngine.@Nullable Metrics lastUpdate() { return null; }
+            @Override public @Nullable String lastError() { return null; }
+            @Override public List<String> activeSourceNames() { return List.of(); }
+            @Override public List<String> activeMapNames() { return List.of(); }
+            @Override public List<String> debugCompletions() { return List.of(); }
+            @Override public Optional<DebugInfo> inspectDebug(String query) { return Optional.empty(); }
+            @Override public UpdateChecker.UpdateStatus updateStatus() { return update; }
+        };
+        var command = new ControlMapCommand(ctx);
+        var admin = senderWith(Set.of("controlmap.status"));
+        Command dummy = new Command("controlmap") {
+            @Override public boolean execute(CommandSender sender, String commandLabel, String[] args) { return true; }
+        };
+
+        command.onCommand(admin, dummy, "cm", new String[]{"status"});
+        assertEquals(2, sent.size());
+        assertTrue(sent.get(1).contains("1.2.0"));
+        assertTrue(sent.get(1).contains("1.0.0"));
+    }
+
     private static CommandSender senderWith(Set<String> permissions) {
         return (CommandSender) Proxy.newProxyInstance(
                 CommandSender.class.getClassLoader(),

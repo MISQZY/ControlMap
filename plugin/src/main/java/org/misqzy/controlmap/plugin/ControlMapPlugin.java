@@ -743,6 +743,15 @@ public final class ControlMapPlugin extends JavaPlugin {
         return List.copyOf(names);
     }
 
+    UpdateChecker.UpdateStatus updateStatus() {
+        UpdateChecker checker = updateChecker;
+        if (checker != null) {
+            return checker.status();
+        }
+        String version = environment != null ? environment.pluginVersion() : "unknown";
+        return UpdateChecker.UpdateStatus.disabled(version);
+    }
+
     List<String> debugCompletions() {
         List<String> results = new ArrayList<>();
         for (TerritorySourceModule source : activeSources) {

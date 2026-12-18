@@ -53,6 +53,9 @@ commands:
   status-full: full
   status-delta: incremental
   status: '<fcolor:1>Last snapshot: <fcolor:2>{mode}<fcolor:1>, <fcolor:2>{age}<fcolor:1> s ago (<fcolor:2>{ticks}<fcolor:1> ticks). Entities scanned: <fcolor:2>{scanned}/{entities}<fcolor:1>, claims: <fcolor:2>{plots}<fcolor:1>. Time (ms): capture <fcolor:2>{capture}<fcolor:1>, process <fcolor:2>{process}<fcolor:1>, publish <fcolor:2>{publish}<fcolor:1>.'
+  status-update-available: '<fcolor:1>Update available: <fcolor:2>v{latest} <fcolor:1>(current: <fcolor:2>v{current}<fcolor:1>) · <fcolor:2>{url}'
+  status-update-up-to-date: '<fcolor:2>ControlMap v{current} <fcolor:1>is up to date.'
+  status-update-checking: '<fcolor:2>ControlMap v{current} <fcolor:1>· checking for updates…'
   modules: '<fcolor:1>Active modules · Sources: <fcolor:2>{sources}<fcolor:1> · Maps: <fcolor:2>{maps}<fcolor:1>.'
   modules-none: none
   debug-usage: '<fcolor:1>Usage: <fcolor:2>/cm debug <name>'

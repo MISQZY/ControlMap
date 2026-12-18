@@ -33,13 +33,28 @@ final class UpdateChecker implements Listener {
     private static final Pattern TAG_NAME_PATTERN = Pattern.compile("\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern HTML_URL_PATTERN = Pattern.compile("\"html_url\"\\s*:\\s*\"([^\"]+)\"");
 
+    enum CheckState {
+        DISABLED,
+        CHECKING,
+        UP_TO_DATE,
+        UPDATE_AVAILABLE,
+        FAILED
+    }
+
     record ReleaseInfo(String version, String url) {}
+
+    record UpdateStatus(CheckState state, String currentVersion, @Nullable ReleaseInfo availableUpdate) {
+        static UpdateStatus disabled(String currentVersion) {
+            return new UpdateStatus(CheckState.DISABLED, normalizeVersion(currentVersion), null);
+        }
+    }
 
     private final JavaPlugin plugin;
     private final BukkitModuleEnvironment environment;
     private final String currentVersion;
     private final Set<UUID> notifiedAdmins = ConcurrentHashMap.newKeySet();
     private volatile @Nullable ReleaseInfo availableUpdate;
+    private volatile CheckState state = CheckState.DISABLED;
     private volatile boolean active;
 
     UpdateChecker(JavaPlugin plugin, BukkitModuleEnvironment environment, String currentVersion) {
@@ -50,6 +65,7 @@ final class UpdateChecker implements Listener {
 
     void start(PluginScheduler scheduler) {
         active = true;
+        state = CheckState.CHECKING;
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         scheduler.runAsync(this::checkNow);
     }
@@ -58,7 +74,12 @@ final class UpdateChecker implements Listener {
         active = false;
         HandlerList.unregisterAll(this);
         availableUpdate = null;
+        state = CheckState.DISABLED;
         notifiedAdmins.clear();
+    }
+
+    UpdateStatus status() {
+        return new UpdateStatus(state, normalizeVersion(currentVersion), availableUpdate);
     }
 
     private void checkNow() {
@@ -78,17 +99,34 @@ final class UpdateChecker implements Listener {
                     .GET()
                     .build();
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            if (!active || response.statusCode() != 200) {
+            if (!active) {
                 return;
             }
-            parseReleaseJson(response.body()).ifPresent(release -> {
-                if (active && isNewerVersion(release.version(), currentVersion)) {
-                    availableUpdate = release;
-                    logger.info("A new ControlMap version is available: " + release.version()
-                            + " (current: " + currentVersion + ") -> " + release.url());
-                }
-            });
+            if (response.statusCode() != 200) {
+                state = CheckState.FAILED;
+                return;
+            }
+            Optional<ReleaseInfo> parsed = parseReleaseJson(response.body());
+            if (parsed.isEmpty()) {
+                state = CheckState.FAILED;
+                return;
+            }
+            ReleaseInfo release = parsed.get();
+            if (!active) {
+                return;
+            }
+            if (isNewerVersion(release.version(), currentVersion)) {
+                availableUpdate = release;
+                state = CheckState.UPDATE_AVAILABLE;
+                logger.info("A new ControlMap version is available: " + release.version()
+                        + " (current: " + currentVersion + ") -> " + release.url());
+            } else {
+                state = CheckState.UP_TO_DATE;
+            }
         } catch (Exception exception) {
+            if (active) {
+                state = CheckState.FAILED;
+            }
             logger.log(Level.FINE, "Update check skipped or failed", exception);
         }
     }

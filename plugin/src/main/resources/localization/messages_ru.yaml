@@ -53,6 +53,9 @@ commands:
   status-full: полный
   status-delta: по изменениям
   status: '<fcolor:1>Последний снимок: <fcolor:2>{mode}<fcolor:1>, <fcolor:2>{age}<fcolor:1> с назад (<fcolor:2>{ticks}<fcolor:1> тиков). Объектов считано: <fcolor:2>{scanned}/{entities}<fcolor:1>, участков: <fcolor:2>{plots}<fcolor:1>. Время (мс): сбор <fcolor:2>{capture}<fcolor:1>, обработка <fcolor:2>{process}<fcolor:1>, публикация <fcolor:2>{publish}<fcolor:1>.'
+  status-update-available: '<fcolor:1>Доступно обновление: <fcolor:2>v{latest} <fcolor:1>(текущая: <fcolor:2>v{current}<fcolor:1>) · <fcolor:2>{url}'
+  status-update-up-to-date: '<fcolor:2>ControlMap v{current} <fcolor:1>— актуальная версия.'
+  status-update-checking: '<fcolor:2>ControlMap v{current} <fcolor:1>· проверка обновлений…'
   modules: '<fcolor:1>Активные модули · Источники: <fcolor:2>{sources}<fcolor:1> · Карты: <fcolor:2>{maps}<fcolor:1>.'
   modules-none: нет
   debug-usage: '<fcolor:1>Использование: <fcolor:2>/cm debug <имя>'
