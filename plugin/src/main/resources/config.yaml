@@ -7,6 +7,10 @@ backups:
   # Maximum number of backup snapshots kept in plugins/ControlMap/backups (0 = unlimited).
   max-count: 10
 
+# Check GitHub Releases asynchronously on startup for newer ControlMap versions.
+update-checker:
+  enabled: true
+
 # Server ticks between checks for territory changes. At 20 TPS, 100 ticks are five seconds.
 refresh-ticks: 100
 # Full reconciliation also picks up changes for which source plugins emit no event.

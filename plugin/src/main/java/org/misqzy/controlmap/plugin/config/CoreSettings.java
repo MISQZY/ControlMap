@@ -19,6 +19,7 @@ public record CoreSettings(int refreshTicks, int fullRescanTicks, int snapshotEn
                            Map<String, Boolean> enabledSources, Map<String, Boolean> enabledMaps,
                            boolean flectonePulseMessageDispatch,
                            boolean backupsEnabled, int maxBackups,
+                           boolean updateCheckerEnabled,
                            Map<CommandMessage, String> commandMessages,
                            LocalizationBundle localization) {
     public CoreSettings {
@@ -33,11 +34,23 @@ public record CoreSettings(int refreshTicks, int fullRescanTicks, int snapshotEn
                         int snapshotBudgetMillis, String locale, Set<String> ignoredWorlds,
                         Map<String, Boolean> enabledSources, Map<String, Boolean> enabledMaps,
                         boolean flectonePulseMessageDispatch,
+                        boolean backupsEnabled, int maxBackups,
                         Map<CommandMessage, String> commandMessages,
                         LocalizationBundle localization) {
         this(refreshTicks, fullRescanTicks, snapshotEntriesPerTick, snapshotBudgetMillis, locale,
                 ignoredWorlds, enabledSources, enabledMaps, flectonePulseMessageDispatch,
-                true, BackupManager.DEFAULT_MAX_BACKUPS, commandMessages, localization);
+                backupsEnabled, maxBackups, true, commandMessages, localization);
+    }
+
+    public CoreSettings(int refreshTicks, int fullRescanTicks, int snapshotEntriesPerTick,
+                        int snapshotBudgetMillis, String locale, Set<String> ignoredWorlds,
+                        Map<String, Boolean> enabledSources, Map<String, Boolean> enabledMaps,
+                        boolean flectonePulseMessageDispatch,
+                        Map<CommandMessage, String> commandMessages,
+                        LocalizationBundle localization) {
+        this(refreshTicks, fullRescanTicks, snapshotEntriesPerTick, snapshotBudgetMillis, locale,
+                ignoredWorlds, enabledSources, enabledMaps, flectonePulseMessageDispatch,
+                true, BackupManager.DEFAULT_MAX_BACKUPS, true, commandMessages, localization);
     }
 
     public static CoreSettings load(Path directory) throws IOException, InvalidConfigurationException {

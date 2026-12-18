@@ -46,6 +46,7 @@ final class CoreSettingsLoader {
 
         boolean backupsEnabled = CoreYamlReader.bool(general, "backups.enabled");
         int maxBackups = CoreYamlReader.integer(general, "backups.max-count", 0);
+        boolean updateCheckerEnabled = general.getBoolean("update-checker.enabled", true);
 
         var integrations = ManagedYamlConfig.builder(
                         directory.resolve(INTEGRATIONS_FILE), CoreSettingsLoader.class, INTEGRATIONS_FILE)
@@ -74,7 +75,7 @@ final class CoreSettingsLoader {
 
         return new CoreSettings(refreshTicks, fullRescanTicks, entriesPerTick, budgetMillis, locale,
                 ignoredWorlds, enabledSources, enabledMaps, pulseEnabled && pulseDispatch,
-                backupsEnabled, maxBackups, commandMessages, localization);
+                backupsEnabled, maxBackups, updateCheckerEnabled, commandMessages, localization);
     }
 
     private static String parseLocale(ConfigurationSection general) {

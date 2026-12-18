@@ -62,6 +62,7 @@ public final class ControlMapPlugin extends JavaPlugin {
     private volatile @Nullable BackupManager backupManager;
     private volatile @Nullable BukkitModuleEnvironment environment;
     private volatile @Nullable PluginScheduler scheduler;
+    private volatile @Nullable UpdateChecker updateChecker;
     @Getter
     @Accessors(fluent = true)
     private volatile @Nullable ControlMapEngine engine;
@@ -133,10 +134,20 @@ public final class ControlMapPlugin extends JavaPlugin {
 
         startRuntime(false);
         registry.setChangeListener(this::onRegistryChanged);
+        if (settings.updateCheckerEnabled()) {
+            var checker = new UpdateChecker(this, environment, environment.pluginVersion());
+            checker.start(scheduler);
+            updateChecker = checker;
+        }
     }
 
     @Override
     public void onDisable() {
+        var checker = updateChecker;
+        updateChecker = null;
+        if (checker != null) {
+            checker.stop();
+        }
         registry.setChangeListener(null);
         reloading.set(false);
         ScheduledTask pendingReload = reloadTask;
