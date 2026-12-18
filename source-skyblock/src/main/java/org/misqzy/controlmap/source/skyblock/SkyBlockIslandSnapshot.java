@@ -23,6 +23,10 @@ public record SkyBlockIslandSnapshot(
         @Nullable String worth
 ) {
     public SkyBlockIslandSnapshot {
+        if (!Double.isFinite(minX) || !Double.isFinite(minZ) || !Double.isFinite(maxX) || !Double.isFinite(maxZ)
+                || !Double.isFinite(centerX) || !Double.isFinite(centerY) || !Double.isFinite(centerZ)) {
+            throw new IllegalArgumentException("SkyBlock island coordinates must be finite");
+        }
         members = members == null ? List.of() : List.copyOf(members);
         level = level == null || level.isBlank() ? null : level.strip();
         worth = worth == null || worth.isBlank() ? null : worth.strip();

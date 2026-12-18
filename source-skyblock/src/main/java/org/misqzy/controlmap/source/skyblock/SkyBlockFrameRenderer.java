@@ -1,5 +1,6 @@
 package org.misqzy.controlmap.source.skyblock;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,12 +55,15 @@ public final class SkyBlockFrameRenderer {
     }
 
     public Map<WorldRef, Map<String, RenderedLayer>> render(List<SkyBlockIslandSnapshot> islands) {
-        if (islands.equals(previous)) {
+        List<SkyBlockIslandSnapshot> ordered = islands.stream()
+                .sorted(Comparator.comparing(SkyBlockIslandSnapshot::id))
+                .toList();
+        if (ordered.equals(previous)) {
             return previousResult;
         }
         Map<WorldRef, Map<String, AreaMarkerData>> areasByWorld = new HashMap<>();
         Map<WorldRef, Map<String, PointMarkerData>> pointsByWorld = new HashMap<>();
-        for (SkyBlockIslandSnapshot island : islands) {
+        for (SkyBlockIslandSnapshot island : ordered) {
             if (settings.isWorldIgnored(island.world().name())) {
                 continue;
             }
@@ -93,9 +97,13 @@ public final class SkyBlockFrameRenderer {
             areasByWorld.computeIfAbsent(island.world(), ignored -> new LinkedHashMap<>()).put(area.id(), area);
 
             if (settings.centerIconEnabled()) {
+                double iconY = switch (settings.heightMode()) {
+                    case FIXED -> settings.yLevel() + settings.heightOffset();
+                    case SPAWN, EXTRUDE -> island.centerY() + settings.heightOffset();
+                };
                 String pointId = island.id() + "." + ICON_KEY + ".0";
                 var point = new PointMarkerData(
-                        pointId, island.centerX(), island.centerY() + settings.heightOffset(), island.centerZ(),
+                        pointId, island.centerX(), iconY, island.centerZ(),
                         iconSpec, label, detail, multiLocale, 0.0, 0.0, false
                 );
                 pointsByWorld.computeIfAbsent(island.world(), ignored -> new LinkedHashMap<>()).put(pointId, point);
@@ -106,7 +114,7 @@ public final class SkyBlockFrameRenderer {
             Map<String, PointMarkerData> points = pointsByWorld.getOrDefault(world, Map.of());
             result.put(world, Map.of(LAYER_ID, new RenderedLayer(descriptor, areas, points)));
         });
-        previous = List.copyOf(islands);
+        previous = ordered;
         previousResult = Map.copyOf(result);
         return previousResult;
     }

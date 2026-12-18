@@ -1,8 +1,10 @@
 package org.misqzy.controlmap.source.skyblock;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -98,8 +100,10 @@ public record SkyBlockSettings(
             case "extrude" -> HeightMode.EXTRUDE;
             default -> HeightMode.SPAWN;
         };
-        float yLevel = (float) yaml.getDouble("layer.height.level", 100.0);
-        float heightOffset = (float) yaml.getDouble("layer.height.offset", 0.25);
+        double rawYLevel = yaml.getDouble("layer.height.level", 100.0);
+        double rawHeightOffset = yaml.getDouble("layer.height.offset", 0.25);
+        float yLevel = Double.isFinite(rawYLevel) ? (float) rawYLevel : 100.0f;
+        float heightOffset = Double.isFinite(rawHeightOffset) ? (float) rawHeightOffset : 0.25f;
 
         ColorSource colorSource = switch (yaml.getString("layer.style.color-source", "owner").strip().toLowerCase(Locale.ROOT)) {
             case "island" -> ColorSource.ISLAND;
@@ -108,16 +112,18 @@ public record SkyBlockSettings(
         };
         int lineRgb = parseRgb(yaml.getString("layer.style.line.color"), 0x22C55E);
         float lineOpacity = clampOpacity(yaml.getDouble("layer.style.line.opacity", 1.0));
-        int lineWidth = Math.max(0, yaml.getInt("layer.style.line.width", 2));
+        int lineWidth = Math.max(0, Math.min(20, yaml.getInt("layer.style.line.width", 2)));
         int fillRgb = parseRgb(yaml.getString("layer.style.fill.color"), 0x22C55E);
         float fillOpacity = clampOpacity(yaml.getDouble("layer.style.fill.opacity", 0.22));
 
         boolean centerIconEnabled = yaml.getBoolean("layer.center-icon.enabled", true);
-        String iconPath = yaml.getString("layer.center-icon.path", "control-map/skyblock/island.png");
+        String iconPath = normalizeIconPath(
+                yaml.getString("layer.center-icon.path", "control-map/skyblock/island.png"),
+                "control-map/skyblock/island.png");
         int anchorX = yaml.getInt("layer.center-icon.anchor-x", 13);
         int anchorY = yaml.getInt("layer.center-icon.anchor-y", 26);
-        int width = yaml.getInt("layer.center-icon.width", 26);
-        int height = yaml.getInt("layer.center-icon.height", 26);
+        int width = Math.max(0, Math.min(512, yaml.getInt("layer.center-icon.width", 26)));
+        int height = Math.max(0, Math.min(512, yaml.getInt("layer.center-icon.height", 26)));
 
         String labelKey = yaml.getString("layer.marker-label", "skyblock.layer.marker-label");
         String markerLabel = resolveLocalized(yaml, "layer.marker-label", "skyblock.layer.marker-label", localization, "{name}");
@@ -138,8 +144,31 @@ public record SkyBlockSettings(
         );
     }
 
-    private static int parseRgb(String raw, int fallback) {
+    private static int parseRgb(@Nullable String raw, int fallback) {
         return ColorUtil.parseHexRgb(raw, fallback);
+    }
+
+    static String normalizeIconPath(@Nullable String rawPath, String fallback) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return fallback;
+        }
+        String normalized = rawPath.strip().replace('\\', '/');
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
+        }
+        try {
+            URI uri = URI.create(normalized);
+            String path = uri.getPath();
+            if (uri.isAbsolute() || uri.getRawAuthority() != null
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || path == null || path.isBlank()
+                    || path.startsWith("/") || Arrays.asList(path.split("/")).contains("..")) {
+                return fallback;
+            }
+        } catch (IllegalArgumentException ignored) {
+            return fallback;
+        }
+        return normalized;
     }
 
     private static float clampOpacity(double raw) {
