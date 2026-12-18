@@ -158,6 +158,11 @@ public final class BlueMapWebControls {
             if (!target.startsWith(normalizedRoot) || target.equals(normalizedRoot)) {
                 continue;
             }
+            // Never overwrite user-managed custom icons outside control-map/ if they already exist in BlueMap webroot.
+            boolean managedNamespace = rawPath.startsWith(DIRECTORY + "/");
+            if (!managedNamespace && Files.isRegularFile(target)) {
+                continue;
+            }
             var bytes = environment.loadIconBytes(rawPath);
             if (bytes.isEmpty()) {
                 if (!Files.isRegularFile(target) && warnedIcons.add(rawPath)) {
@@ -171,6 +176,7 @@ public final class BlueMapWebControls {
                 continue;
             }
             AtomicFiles.writeBytes(target, content, true);
+            ensureWorldReadable(target);
         }
     }
 
@@ -215,7 +221,9 @@ public final class BlueMapWebControls {
                 script.append("&point-path-height.").append(encodedPath).append('=').append(icon.height());
             }
         });
-        AtomicFiles.writeString(directory.resolve(SETTINGS_FILE), script, true);
+        Path settingsFile = directory.resolve(SETTINGS_FILE);
+        AtomicFiles.writeString(settingsFile, script, true);
+        ensureWorldReadable(settingsFile);
     }
 
     private static String encodeLocale(String locale) {
@@ -249,5 +257,15 @@ public final class BlueMapWebControls {
             return;
         }
         AtomicFiles.writeBytes(target, content, true);
+        ensureWorldReadable(target);
+    }
+
+    private static void ensureWorldReadable(Path file) {
+        try {
+            Files.setPosixFilePermissions(file,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        } catch (UnsupportedOperationException | IOException ignored) {
+            // Non-POSIX filesystem (e.g. Windows) or restricted permissions.
+        }
     }
 }

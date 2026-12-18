@@ -72,13 +72,18 @@ final class BukkitModuleEnvironment implements ModuleEnvironment {
         if (fileName.isEmpty()) {
             return Optional.empty();
         }
-        List<Path> fileCandidates = List.of(
-                dataDirectory.resolve("icons").resolve(iconPath),
-                dataDirectory.resolve("icons").resolve(fileName),
-                dataDirectory.resolve("web").resolve(iconPath),
-                dataDirectory.resolve("web").resolve(fileName),
-                dataDirectory.resolve(iconPath)
-        );
+        boolean managedNamespace = iconPath.startsWith("control-map/");
+        List<Path> fileCandidates = managedNamespace
+                ? List.of(
+                        dataDirectory.resolve("icons").resolve(iconPath),
+                        dataDirectory.resolve("icons").resolve(fileName),
+                        dataDirectory.resolve("web").resolve(iconPath),
+                        dataDirectory.resolve("web").resolve(fileName),
+                        dataDirectory.resolve(iconPath))
+                : List.of(
+                        dataDirectory.resolve("icons").resolve(iconPath),
+                        dataDirectory.resolve("web").resolve(iconPath),
+                        dataDirectory.resolve(iconPath));
         for (Path candidate : fileCandidates) {
             Path normalized = candidate.toAbsolutePath().normalize();
             if (normalized.startsWith(dataDirectory) && Files.isRegularFile(normalized)) {
@@ -90,18 +95,19 @@ final class BukkitModuleEnvironment implements ModuleEnvironment {
                 }
             }
         }
-        List<String> resourceCandidates = List.of(
-                "icons/" + iconPath,
-                "icons/control-map/" + fileName,
-                "icons/control-map/town-levels/" + fileName,
-                "icons/control-map/poi/" + fileName,
-                "icons/control-map/banners/" + fileName,
-                "icons/control-map/shops/" + fileName,
-                "icons/control-map/skyblock/" + fileName,
-                "icons/control-map/warps/" + fileName,
-                "icons/" + fileName,
-                "web/" + fileName
-        );
+        List<String> resourceCandidates = managedNamespace
+                ? List.of(
+                        "icons/" + iconPath,
+                        "icons/control-map/" + fileName,
+                        "icons/control-map/town-levels/" + fileName,
+                        "icons/control-map/poi/" + fileName,
+                        "icons/control-map/banners/" + fileName,
+                        "icons/control-map/shops/" + fileName,
+                        "icons/control-map/skyblock/" + fileName,
+                        "icons/control-map/warps/" + fileName,
+                        "icons/" + fileName,
+                        "web/" + fileName)
+                : List.of("icons/" + iconPath);
         for (String resourcePath : resourceCandidates) {
             Optional<InputStream> stream = openResource(resourcePath);
             if (stream.isPresent()) {

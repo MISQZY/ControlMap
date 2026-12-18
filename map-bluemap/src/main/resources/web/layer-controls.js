@@ -44,6 +44,28 @@
     let searchEntriesMapId = "";
     let observedMapContainer = null;
     let mapContainerObserver = null;
+    const pendingPopupNodes = new Set();
+    let popupFlushScheduled = false;
+
+    function flushPendingPopups() {
+        popupFlushScheduled = false;
+        if (!pendingPopupNodes.size) {
+            return;
+        }
+        const locale = currentLocale();
+        const nodes = [...pendingPopupNodes];
+        pendingPopupNodes.clear();
+        for (const node of nodes) {
+            if (!node.isConnected) {
+                continue;
+            }
+            if (node.matches(popupSelector)) {
+                updatePopup(node, locale);
+            } else if (node.childElementCount > 0) {
+                node.querySelectorAll(popupSelector).forEach(popup => updatePopup(popup, locale));
+            }
+        }
+    }
 
     function loadHiddenModules() {
         try {
@@ -888,17 +910,21 @@
         }
         observedMapContainer = container;
         mapContainerObserver = new MutationObserver(records => {
-            const locale = currentLocale();
             for (const record of records) {
                 for (const node of record.addedNodes) {
                     if (!(node instanceof Element)) {
                         continue;
                     }
-                    if (node.matches(popupSelector)) {
-                        updatePopup(node, locale);
+                    const tag = node.tagName;
+                    if (tag === "IMG" || tag === "CANVAS" || tag === "SVG" || tag === "PATH" || tag === "BR") {
+                        continue;
                     }
-                    node.querySelectorAll(popupSelector).forEach(popup => updatePopup(popup, locale));
+                    pendingPopupNodes.add(node);
                 }
+            }
+            if (pendingPopupNodes.size && !popupFlushScheduled) {
+                popupFlushScheduled = true;
+                window.requestAnimationFrame(flushPendingPopups);
             }
         });
         mapContainerObserver.observe(container, {childList: true, subtree: true});
@@ -967,18 +993,23 @@
     }
 
     function localizePoint(marker, locale) {
-        const popup = marker.labelElement?.querySelector(popupSelector);
-        if (!popup) {
+        const labelEl = marker.labelElement;
+        if (!labelEl) {
             return;
         }
         const cached = appliedPointLocales.get(marker);
-        if (cached && cached.locale === locale && activeTemplates.has(popup)) {
+        if (cached && cached.locale === locale && cached.labelEl === labelEl && cached.popup && activeTemplates.has(cached.popup)) {
             if (cached.label && marker.data.label !== cached.label) {
                 marker.data.label = cached.label;
                 if (marker.iconElement) {
                     marker.iconElement.alt = cached.label;
                 }
             }
+            return;
+        }
+        const popup = labelEl.querySelector(popupSelector);
+        if (!popup) {
+            appliedPointLocales.set(marker, {locale, labelEl, popup: null, label: ""});
             return;
         }
         updatePopup(popup, locale);
@@ -989,7 +1020,7 @@
                 marker.iconElement.alt = text;
             }
         }
-        appliedPointLocales.set(marker, {locale, label: text});
+        appliedPointLocales.set(marker, {locale, labelEl, popup, label: text});
     }
 
     function resolvePointSize(marker, icon) {
@@ -1020,11 +1051,11 @@
             return;
         }
         const iconAddr = marker.data?.icon || icon.getAttribute("src") || "";
-        const size = resolvePointSize(marker, icon);
         const prev = appliedPointSizes.get(icon);
-        if (prev && prev.size === size && prev.src === iconAddr) {
+        if (prev && prev.src === iconAddr) {
             return;
         }
+        const size = resolvePointSize(marker, icon);
         icon.style.width = size?.width > 0 ? size.width + "px" : "";
         icon.style.height = size?.height > 0 ? size.height + "px" : "";
         icon.style.maxWidth = size && (size.width > 0 || size.height > 0) ? "none" : "";
@@ -1067,8 +1098,12 @@
     }
 
     function updateGroupHeadings(locale) {
+        const sideMenu = document.querySelector(".side-menu");
+        if (!sideMenu) {
+            return;
+        }
         const firstItems = new Map();
-        for (const item of document.querySelectorAll(".side-menu .marker-set[title]")) {
+        for (const item of sideMenu.querySelectorAll(".marker-set[title]")) {
             if (layerLabels.has(item.title)) {
                 item.dataset.cmSetId = item.title;
             }
@@ -1200,7 +1235,7 @@
         if (!document.hidden) {
             readSettings();
         }
-    }, 15000);
+    }, 60000);
     new MutationObserver(() => {
         updateControls();
         const locale = currentLocale();
@@ -1220,5 +1255,5 @@
         if (!document.hidden) {
             updateControls();
         }
-    }, 500);
+    }, 2000);
 })();

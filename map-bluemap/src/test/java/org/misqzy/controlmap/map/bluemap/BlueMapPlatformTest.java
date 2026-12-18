@@ -202,5 +202,18 @@ class BlueMapPlatformTest {
         var controls = new BlueMapWebControls(stubEnv, () -> {});
         controls.installIcons(webRoot, metadata);
         assertTrue(Files.isRegularFile(webRoot.resolve("control-map/ok.png")));
+
+        // Custom user icons outside control-map/ must never be overwritten if already present.
+        Path customIcon = webRoot.resolve("assets/custom/town.png");
+        Files.createDirectories(customIcon.getParent());
+        byte[] originalUserBytes = new byte[]{9, 8, 7, 6};
+        Files.write(customIcon, originalUserBytes);
+        var customMeta = new FrameMetadata(
+                List.of(descriptor),
+                Map.of("town", new IconSpec("town", "assets/custom/town.png", 17, 17, 34, 34)),
+                Map.of(), Map.of(), Map.of(), true
+        );
+        controls.installIcons(webRoot, customMeta);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(originalUserBytes, Files.readAllBytes(customIcon));
     }
 }
