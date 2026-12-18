@@ -28,6 +28,7 @@ include(
     "source-shops",
     "source-banners",
     "source-skyblock",
+    "source-griefprevention",
     "map-bluemap",
     "map-squaremap",
     "map-pl3xmap",

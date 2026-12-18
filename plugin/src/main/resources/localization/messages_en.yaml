@@ -7,6 +7,7 @@ groups:
   custom: Custom
   poi: POIs
   worldguard: WorldGuard
+  griefprevention: GriefPrevention
   skyblock: SkyBlock
   warps: Warps
   shops: Player Shops
@@ -15,6 +16,7 @@ modules:
   towny: Towny
   poi: POIs
   worldguard: WorldGuard
+  griefprevention: GriefPrevention
   skyblock: SkyBlock
   warps: Warps
   shops: Player Shops
@@ -320,3 +322,13 @@ skyblock:
     name: SkyBlock Islands
     marker-label: '{name}'
     popup: '<strong>{name}</strong><br>Owner: {owner}{{#level}}<br>Level: {level}{{/level}}{{#worth}}<br>Worth: {worth}{{/worth}}{{#members}}<br>Members ({member-count}): {members}{{/members}}'
+griefprevention:
+  layers:
+    claims:
+      name: GriefPrevention Claims
+      marker-label: '{owner}'
+      popup: '<strong>{owner}</strong><br>Area: {area} ({width}×{length}){{#subclaims}}<br>Subclaims: {subclaims}{{/subclaims}}<br>World: {world}'
+    admin-claims:
+      name: Admin Claims
+      marker-label: 'Admin Claim'
+      popup: '<strong>Admin Claim</strong><br>Area: {area} ({width}×{length}){{#subclaims}}<br>Subclaims: {subclaims}{{/subclaims}}<br>World: {world}'

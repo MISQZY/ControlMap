@@ -7,6 +7,7 @@ groups:
   custom: Пользовательские
   poi: Метки POI
   worldguard: WorldGuard
+  griefprevention: GriefPrevention
   skyblock: SkyBlock
   warps: Варпы
   shops: Магазины игроков
@@ -15,6 +16,7 @@ modules:
   towny: Города (Towny)
   poi: Метки POI
   worldguard: WorldGuard
+  griefprevention: Приваты (GriefPrevention)
   skyblock: Острова (SkyBlock)
   warps: Варпы
   shops: Магазины игроков
@@ -320,3 +322,13 @@ skyblock:
     name: Острова SkyBlock
     marker-label: '{name}'
     popup: '<strong>{name}</strong><br>Владелец: {owner}{{#level}}<br>Уровень: {level}{{/level}}{{#worth}}<br>Ценность: {worth}{{/worth}}{{#members}}<br>Участники ({member-count}): {members}{{/members}}'
+griefprevention:
+  layers:
+    claims:
+      name: Приваты GriefPrevention
+      marker-label: '{owner}'
+      popup: '<strong>{owner}</strong><br>Площадь: {area} ({width}×{length}){{#subclaims}}<br>Подприватов: {subclaims}{{/subclaims}}<br>Мир: {world}'
+    admin-claims:
+      name: Админ-приваты
+      marker-label: 'Админ-приват'
+      popup: '<strong>Админ-приват</strong><br>Площадь: {area} ({width}×{length}){{#subclaims}}<br>Подприватов: {subclaims}{{/subclaims}}<br>Мир: {world}'

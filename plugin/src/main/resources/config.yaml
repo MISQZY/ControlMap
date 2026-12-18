@@ -42,6 +42,8 @@ modules:
       enabled: true
     skyblock:
       enabled: true
+    griefprevention:
+      enabled: true
   maps:
     bluemap:
       enabled: true

@@ -1,0 +1,62 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap layers toolbar dropdown on BlueMap when GriefPrevention is active.
+toolbar-button: true
+
+# Additional worlds excluded from GriefPrevention claim overlays.
+ignored-worlds: []
+
+# Include administrative claims in their own layer.
+show-admin-claims: true
+
+# Include subclaims (child subdivisions) as separate overlays.
+show-subclaims: false
+
+# Hide claims smaller than this area in square blocks (0 shows all claims).
+min-claim-area: 0
+
+layers:
+  claims:
+    name: griefprevention.layers.claims.name
+    hidden-by-default: false
+    sorting: 55
+    render-order: 15
+    depth-test: false
+    height:
+      mode: spawn
+      level: 64
+      offset: 0.25
+    style:
+      # owner or fixed
+      color-source: owner
+      line:
+        color: '#F59E0B'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#F59E0B'
+        opacity: 0.22
+    marker-label: griefprevention.layers.claims.marker-label
+    popup: griefprevention.layers.claims.popup
+  admin-claims:
+    name: griefprevention.layers.admin-claims.name
+    hidden-by-default: false
+    sorting: 56
+    render-order: 16
+    depth-test: false
+    height:
+      mode: spawn
+      level: 64
+      offset: 0.25
+    style:
+      color-source: fixed
+      line:
+        color: '#EF4444'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#EF4444'
+        opacity: 0.25
+    marker-label: griefprevention.layers.admin-claims.marker-label
+    popup: griefprevention.layers.admin-claims.popup

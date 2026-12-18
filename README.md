@@ -48,7 +48,7 @@
 
 | Файл | Назначение |
 |---|---|
-| `config.yaml` | Интервалы обновления, бюджет тика, локаль, бэкапы, включение модулей |
+| `config.yaml` | Интервалы обновления, бюджет тика, локаль, бэкапы, update-checker, включение модулей |
 | `integrations.yaml` | Интеграция форматирования сообщений через **FlectonePulse** |
 | `localization/messages_*.yaml` | Тексты команд, названия слоёв/групп и HTML-шаблоны popup (`en`, `ru`) |
 | `modules/towny/config.yaml` и `layers.yaml` | Фильтры Towny, войны, стили слоёв и иконки `TownLevel` |
@@ -58,6 +58,7 @@
 | `modules/shops/config.yaml` | Фильтры наличия (`show-out-of-stock`, `hide-unlimited`) и стиль магазинов |
 | `modules/banners/config.yaml` и `banners.yaml` | Настройки ванильных баннеров, табличек `[map]` и лимитов |
 | `modules/skyblock/config.yaml` | Границы островов, иконка центра и лимит списка участников |
+| `modules/griefprevention/config.yaml` | Приваты игроков, админ-приваты, подприваты и минимальная площадь |
 
 ## 🗺️ Один снимок — четыре веб-карты
 
@@ -77,6 +78,7 @@
 Модуль `:source-poi` работает без сторонних зависимостей:
 - Настраиваемые типы меток, множественные иконки, per-action права, лимиты, кулдауны и описания (`/poi desc`).
 - Опциональная оплата создания и переноса через **Vault** (`cost-create`, `cost-move`) с откатом при ошибке.
+- Проверка защищённых территорий (**WorldGuard**, **Towny**, **GriefPrevention** — `respect-protections: true`) и публичные Bukkit-события `PoiPreCreateEvent`, `PoiCreateEvent`, `PoiPreMoveEvent`, `PoiMoveEvent`, `PoiDeleteEvent`.
 - Интерактивное меню **Minecraft Dialog API** (Paper/Folia 1.21.6+) с MiniMessage-оформлением, многострочными полями, режимом `dialogs.mode: command` для прокси и автоматическим fallback на чат-команды для старых клиентов.
 
 ## 🚩 Ванильные баннеры и таблички `[map]`
@@ -89,7 +91,7 @@
 ## 🔍 Умная панель управления и поиск в BlueMap
 
 - Выпадающее меню слоёв прямо в панели BlueMap: включение и отключение целых модулей одним кликом с сохранением состояния в `localStorage`.
-- Живой поиск по городам, регионам, POI, варпам, магазинам и островам с плавным перелётом камеры и автоматическим включением скрытого слоя.
+- Живой поиск по городам, регионам, приватам, POI, варпам, магазинам и островам с фильтрами по модулям, отображением координат, кнопкой копирования `/tp` и плавным перелётом камеры с авто-включением скрытого слоя.
 - Группировка слоёв с локализованными заголовками в боковом меню.
 
 ## 🎮 Команды и права
@@ -111,7 +113,7 @@
 
 `/poi` · `/poi menu [id]` · `/poi text` · `/poi create <тип> [icon:<id>] [имя]` · `/poi move <id> [x y z [мир]]` · `/poi movehere <id>` · `/poi rename <id> [имя]` · `/poi desc <id> [текст|clear]` · `/poi locale <id> <локаль> [имя|clear]` · `/poi icon <id> <иконка>` · `/poi delete <id>` · `/poi list [тип] [owner:<ник>] [стр]` · `/poi info <id>` · `/poi types` · `/poi tp <id>`
 
-Основные права: `controlmap.poi.admin`, `controlmap.poi.type.<тип>` (`controlmap.poi.type.*`), `controlmap.poi.manage.others`, `controlmap.poi.bypass.limit`, `controlmap.poi.bypass.cooldown`, `controlmap.poi.bypass.cost`, `controlmap.poi.tp`.
+Основные права: `controlmap.poi.admin`, `controlmap.poi.type.<тип>` (`controlmap.poi.type.*`), `controlmap.poi.manage.others`, `controlmap.poi.bypass.limit`, `controlmap.poi.bypass.cooldown`, `controlmap.poi.bypass.cost`, `controlmap.poi.bypass.protection`, `controlmap.poi.tp`.
 
 Права Map Banners: `controlmap.banners.place` (`true`), `controlmap.banners.sign` (`true`), `controlmap.banners.bypass.limit` (`op`).
 
@@ -127,6 +129,7 @@
 |---|---|
 | 🏰 **Towny** (+ **SiegeWar**, **FlagWar**, **EventWar**) | Города, нации, участки, статусы войн и иконки по `TownLevel` |
 | 🛡️ **WorldGuard** | Кубические и полигональные регионы, кастомные флаги `controlmap-*`, слои по флагам |
+| 🧱 **GriefPrevention** | Приваты игроков и админ-приваты с автообновлением по событиям и фильтром площади |
 | 🧭 **EssentialsX** / **HuskHomes** / **CMI** | Публичные серверные варпы с автообновлением и фильтрацией кросс-серверных/скрытых варпов |
 | 🛒 **QuickShop-Hikari** / **QuickShop** / **ChestShop** | Магазины игроков: товар, цена, покупка/продажа, остаток и владелец |
 | 🏝️ **SuperiorSkyblock2** / **BentoBox** | Полигоны границ островов, иконка центра, участники, уровень и ценность |
