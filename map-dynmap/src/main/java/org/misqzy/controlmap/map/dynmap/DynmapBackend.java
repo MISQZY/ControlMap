@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 
 import org.dynmap.DynmapCommonAPI;
@@ -37,12 +38,15 @@ import org.misqzy.controlmap.core.module.MapPlatformContext;
 final class DynmapBackend {
     private final Object stateLock = new Object();
     private final AtomicLong generation = new AtomicLong();
+    private final AtomicLong cacheEpoch = new AtomicLong();
+    private final AtomicReference<@Nullable PreparedFrame> pendingMainPublish = new AtomicReference<>();
     private final Set<String> managedSets = new HashSet<>();
     private final Set<String> createdIcons = new HashSet<>();
     private final Map<String, LayerDescriptor> lastDescriptors = new HashMap<>();
     private final Map<String, Map<WorldRef, RenderedLayer>> lastLayerStates = new HashMap<>();
     private final Map<String, PreparedLayer> preparedLayerCache = new ConcurrentHashMap<>();
     private final Map<String, String> loadedIconPaths = new ConcurrentHashMap<>();
+    private final Set<String> failedIcons = ConcurrentHashMap.newKeySet();
     private final Set<String> warnedIcons = ConcurrentHashMap.newKeySet();
     private volatile @Nullable DynmapCommonAPI dynmapApi;
     private @Nullable DynmapCommonAPIListener listener;
@@ -51,46 +55,63 @@ final class DynmapBackend {
 
     void enable(MapPlatformContext context, FrameMetadata metadata) {
         this.context = context;
+        DynmapCommonAPIListener toRegister = null;
         synchronized (stateLock) {
             this.closed = false;
+            pendingMainPublish.set(null);
             warnedIcons.clear();
+            failedIcons.clear();
             loadedIconPaths.clear();
+            cacheEpoch.incrementAndGet();
             preparedLayerCache.clear();
             lastDescriptors.clear();
             lastLayerStates.clear();
-        }
-        if (listener == null) {
-            listener = new DynmapCommonAPIListener() {
-                @Override
-                public void apiEnabled(DynmapCommonAPI api) {
-                    dynmapApi = api;
-                    synchronized (stateLock) {
-                        loadedIconPaths.clear();
-                        preparedLayerCache.clear();
-                        lastDescriptors.clear();
-                        lastLayerStates.clear();
+            if (listener == null) {
+                toRegister = new DynmapCommonAPIListener() {
+                    @Override
+                    public void apiEnabled(DynmapCommonAPI api) {
+                        dynmapApi = api;
+                        synchronized (stateLock) {
+                            managedSets.clear();
+                            createdIcons.clear();
+                            failedIcons.clear();
+                            loadedIconPaths.clear();
+                            cacheEpoch.incrementAndGet();
+                            preparedLayerCache.clear();
+                            lastDescriptors.clear();
+                            lastLayerStates.clear();
+                        }
+                        generation.incrementAndGet();
+                        MapPlatformContext current = DynmapBackend.this.context;
+                        if (current != null && !closed) {
+                            current.requestRepublish().run();
+                        }
                     }
-                    generation.incrementAndGet();
-                    context.requestRepublish().run();
-                }
 
-                @Override
-                public void apiDisabled(DynmapCommonAPI api) {
-                    if (dynmapApi == api) {
-                        dynmapApi = null;
+                    @Override
+                    public void apiDisabled(DynmapCommonAPI api) {
+                        if (dynmapApi == api) {
+                            dynmapApi = null;
+                        }
                     }
-                }
-            };
-            DynmapCommonAPIListener.register(listener);
+                };
+                listener = toRegister;
+            }
+        }
+        if (toRegister != null) {
+            DynmapCommonAPIListener.register(toRegister);
         }
     }
 
     void updateMetadata(FrameMetadata metadata) {
         synchronized (stateLock) {
             warnedIcons.clear();
+            failedIcons.clear();
             loadedIconPaths.clear();
+            cacheEpoch.incrementAndGet();
             preparedLayerCache.clear();
             lastDescriptors.clear();
+            lastLayerStates.clear();
         }
     }
 
@@ -111,13 +132,20 @@ final class DynmapBackend {
         PreparedFrame prepared = prepareAsync(frame);
         MapPlatformContext currentContext = context;
         if (currentContext != null) {
-            currentContext.environment().runGlobal(() -> {
-                try {
-                    publishPreparedOnMain(prepared);
-                } catch (RuntimeException | LinkageError exception) {
-                    currentContext.environment().logger().log(Level.WARNING, "Could not publish markers to Dynmap", exception);
-                }
-            });
+            boolean shouldSchedule = pendingMainPublish.getAndSet(prepared) == null;
+            if (shouldSchedule) {
+                currentContext.environment().runGlobal(() -> {
+                    PreparedFrame latest = pendingMainPublish.getAndSet(null);
+                    if (latest == null) {
+                        return;
+                    }
+                    try {
+                        publishPreparedOnMain(latest);
+                    } catch (RuntimeException | LinkageError exception) {
+                        currentContext.environment().logger().log(Level.WARNING, "Could not publish markers to Dynmap", exception);
+                    }
+                });
+            }
         } else {
             publishPreparedOnMain(prepared);
         }
@@ -143,6 +171,7 @@ final class DynmapBackend {
     }
 
     PreparedFrame prepareAsync(RenderFrame frame) {
+        long epoch = cacheEpoch.get();
         Map<String, IconSpec> iconsToPreload = new HashMap<>(frame.metadata().icons());
         Map<String, Map<WorldRef, RenderedLayer>> byLayer = new HashMap<>();
         frame.worlds().forEach((world, layers) -> layers.forEach((layerId, rendered) -> {
@@ -171,10 +200,14 @@ final class DynmapBackend {
                         worldName + "." + point.id(), worldName, point)));
             });
             PreparedLayer built = new PreparedLayer(currentWorldLayers, List.copyOf(areas), List.copyOf(points));
-            preparedLayerCache.put(descriptor.id(), built);
+            if (cacheEpoch.get() == epoch) {
+                preparedLayerCache.put(descriptor.id(), built);
+            }
             preparedLayers.put(descriptor.id(), built);
         }
-        preparedLayerCache.keySet().retainAll(preparedLayers.keySet());
+        if (cacheEpoch.get() == epoch) {
+            preparedLayerCache.keySet().retainAll(preparedLayers.keySet());
+        }
         return new PreparedFrame(frame.metadata(), Map.copyOf(preparedLayers), Map.copyOf(preloadedIcons));
     }
 
@@ -185,6 +218,9 @@ final class DynmapBackend {
         }
         Map<String, byte[]> loaded = new HashMap<>();
         for (IconSpec spec : icons.values()) {
+            if (failedIcons.contains(spec.path())) {
+                continue;
+            }
             String iconId = DynmapPlatformModule.iconId(spec.key());
             String existingPath = loadedIconPaths.get(iconId);
             if (existingPath != null && existingPath.equals(spec.path())) {
@@ -193,8 +229,11 @@ final class DynmapBackend {
             var bytesOpt = currentContext.environment().loadIconBytes(spec.path());
             if (bytesOpt.isPresent()) {
                 loaded.put(spec.path(), bytesOpt.get());
-            } else if (warnedIcons.add(spec.path())) {
-                currentContext.environment().logger().warning("dynmap: icon image not found for path '" + spec.path() + "'");
+            } else {
+                failedIcons.add(spec.path());
+                if (warnedIcons.add(spec.path())) {
+                    currentContext.environment().logger().warning("dynmap: icon image not found for path '" + spec.path() + "'");
+                }
             }
         }
         return loaded;
@@ -243,7 +282,9 @@ final class DynmapBackend {
             if (closed) {
                 return;
             }
-            registerIcons(markerApi, prepared.metadata(), prepared.preloadedIcons());
+            if (registerIcons(markerApi, prepared.metadata(), prepared.preloadedIcons())) {
+                lastLayerStates.clear();
+            }
 
             Set<String> activeSetIds = new HashSet<>();
             for (LayerDescriptor descriptor : prepared.metadata().layers()) {
@@ -286,8 +327,12 @@ final class DynmapBackend {
                 Map<WorldRef, RenderedLayer> currentWorldLayers = preparedLayer == null
                         ? Map.of() : preparedLayer.rawWorlds();
                 if (recreated || !Objects.equals(lastLayerStates.get(id), currentWorldLayers)) {
-                    syncMarkerSet(markerApi, set, preparedLayer, prepared.preloadedIcons());
-                    lastLayerStates.put(id, currentWorldLayers);
+                    boolean usedFallbackIcon = syncMarkerSet(markerApi, set, preparedLayer, prepared.preloadedIcons());
+                    if (usedFallbackIcon) {
+                        lastLayerStates.remove(id);
+                    } else {
+                        lastLayerStates.put(id, currentWorldLayers);
+                    }
                 }
             }
         }
@@ -295,22 +340,27 @@ final class DynmapBackend {
 
     void disable() {
         closed = true;
+        pendingMainPublish.set(null);
+        DynmapCommonAPIListener toUnregister;
         synchronized (stateLock) {
             DynmapCommonAPI api = dynmapApi;
-            if (api != null && api.markerAPIInitialized() && api.getMarkerAPI() != null) {
-                MarkerAPI markerApi = api.getMarkerAPI();
+            MarkerAPI markerApi = (api != null && api.markerAPIInitialized()) ? api.getMarkerAPI() : null;
+            if (markerApi != null) {
                 cleanupWithApi(markerApi);
             }
             managedSets.clear();
             createdIcons.clear();
+            failedIcons.clear();
             loadedIconPaths.clear();
+            cacheEpoch.incrementAndGet();
             preparedLayerCache.clear();
             lastDescriptors.clear();
             lastLayerStates.clear();
-        }
-        if (listener != null) {
-            DynmapCommonAPIListener.unregister(listener);
+            toUnregister = listener;
             listener = null;
+        }
+        if (toUnregister != null) {
+            DynmapCommonAPIListener.unregister(toUnregister);
         }
         dynmapApi = null;
     }
@@ -330,10 +380,11 @@ final class DynmapBackend {
         }
     }
 
-    private void syncMarkerSet(MarkerAPI markerApi, MarkerSet set, @Nullable PreparedLayer preparedLayer,
-                               Map<String, byte[]> preloadedIcons) {
+    private boolean syncMarkerSet(MarkerAPI markerApi, MarkerSet set, @Nullable PreparedLayer preparedLayer,
+                                  Map<String, byte[]> preloadedIcons) {
         Set<String> keepAreas = new HashSet<>();
         Set<String> keepPoints = new HashSet<>();
+        boolean usedFallbackIcon = false;
 
         if (preparedLayer != null) {
             for (PreparedArea area : preparedLayer.areas()) {
@@ -354,7 +405,9 @@ final class DynmapBackend {
                 }
             }
             for (PreparedPoint item : preparedLayer.points()) {
-                syncPoint(markerApi, set, item, preloadedIcons, keepPoints);
+                if (syncPoint(markerApi, set, item, preloadedIcons, keepPoints)) {
+                    usedFallbackIcon = true;
+                }
             }
         }
 
@@ -368,6 +421,7 @@ final class DynmapBackend {
                 existing.deleteMarker();
             }
         }
+        return usedFallbackIcon;
     }
 
     private static double resolveFlatY(AreaMarkerData area, double centerX, double centerZ) {
@@ -380,12 +434,13 @@ final class DynmapBackend {
                 .orElse((double) area.yLevel());
     }
 
-    private void syncPoint(MarkerAPI markerApi, MarkerSet set, PreparedPoint item,
-                           Map<String, byte[]> preloadedIcons, Set<String> keepIds) {
+    private boolean syncPoint(MarkerAPI markerApi, MarkerSet set, PreparedPoint item,
+                              Map<String, byte[]> preloadedIcons, Set<String> keepIds) {
         PointMarkerData point = item.point();
-        MarkerIcon icon = resolveIcon(markerApi, point.icon(), preloadedIcons);
+        ResolvedIcon resolved = resolveIcon(markerApi, point.icon(), preloadedIcons);
+        MarkerIcon icon = resolved.icon();
         if (icon == null) {
-            return;
+            return resolved.fallback();
         }
         keepIds.add(item.markerId());
         Marker marker = set.findMarker(item.markerId());
@@ -400,21 +455,45 @@ final class DynmapBackend {
         if (marker != null) {
             marker.setDescription(point.detailHtml());
         }
+        return resolved.fallback();
     }
 
-    private void registerIcons(MarkerAPI markerApi, FrameMetadata metadata, Map<String, byte[]> preloadedIcons) {
+    private boolean registerIcons(MarkerAPI markerApi, FrameMetadata metadata, Map<String, byte[]> preloadedIcons) {
+        boolean changed = false;
+        Set<String> activeIconIds = new HashSet<>();
         for (IconSpec spec : metadata.icons().values()) {
-            resolveIcon(markerApi, spec, preloadedIcons);
+            activeIconIds.add(DynmapPlatformModule.iconId(spec.key()));
         }
+        var iconIterator = createdIcons.iterator();
+        while (iconIterator.hasNext()) {
+            String existingId = iconIterator.next();
+            if (!activeIconIds.contains(existingId)) {
+                MarkerIcon stale = markerApi.getMarkerIcon(existingId);
+                if (stale != null) {
+                    stale.deleteIcon();
+                }
+                iconIterator.remove();
+                loadedIconPaths.remove(existingId);
+                changed = true;
+            }
+        }
+        for (IconSpec spec : metadata.icons().values()) {
+            if (resolveIcon(markerApi, spec, preloadedIcons).mutated()) {
+                changed = true;
+            }
+        }
+        return changed;
     }
 
-    private @Nullable MarkerIcon resolveIcon(MarkerAPI markerApi, IconSpec spec, Map<String, byte[]> preloadedIcons) {
+    private record ResolvedIcon(@Nullable MarkerIcon icon, boolean fallback, boolean mutated) {}
+
+    private ResolvedIcon resolveIcon(MarkerAPI markerApi, IconSpec spec, Map<String, byte[]> preloadedIcons) {
         String iconId = DynmapPlatformModule.iconId(spec.key());
         String loadedPath = loadedIconPaths.get(iconId);
         if (loadedPath != null && loadedPath.equals(spec.path())) {
             MarkerIcon existing = markerApi.getMarkerIcon(iconId);
             if (existing != null) {
-                return existing;
+                return new ResolvedIcon(existing, false, false);
             }
             // Icon was externally removed (e.g. /dynmap reload); invalidate and schedule async preload.
             loadedIconPaths.remove(iconId);
@@ -425,11 +504,12 @@ final class DynmapBackend {
         }
         byte[] bytes = preloadedIcons.get(spec.path());
         if (bytes == null) {
-            return markerApi.getMarkerIcon("default");
+            return new ResolvedIcon(markerApi.getMarkerIcon("default"), true, false);
         }
         MarkerIcon icon = markerApi.getMarkerIcon(iconId);
         if (icon != null) {
             icon.setMarkerIconImage(new ByteArrayInputStream(bytes));
+            createdIcons.add(iconId);
         } else {
             icon = markerApi.createMarkerIcon(iconId, spec.key(), new ByteArrayInputStream(bytes));
             if (icon != null) {
@@ -438,13 +518,13 @@ final class DynmapBackend {
         }
         if (icon != null) {
             loadedIconPaths.put(iconId, spec.path());
-            return icon;
+            return new ResolvedIcon(icon, false, true);
         }
         MapPlatformContext currentContext = context;
         if (currentContext != null && warnedIcons.add(iconId)) {
             currentContext.environment().logger().warning("dynmap: failed to create marker icon '" + iconId + "'");
         }
-        return markerApi.getMarkerIcon("default");
+        return new ResolvedIcon(markerApi.getMarkerIcon("default"), true, false);
     }
 
     record PreparedArea(String markerId, String worldName, String label, String detailHtml,

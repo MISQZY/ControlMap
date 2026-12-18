@@ -135,4 +135,112 @@ class DynmapPlatformModuleTest {
         backend.cleanupWithApi(markerApi);
         assertTrue(deletedSets.contains("controlmap.towny.towns"));
     }
+
+    @Test
+    void retriesPointMarkerIconAfterDefaultFallbackAndPrunesObsoleteIcons() {
+        var sets = new HashMap<String, MarkerSet>();
+        var icons = new HashMap<String, org.dynmap.markers.MarkerIcon>();
+        var deletedIcons = new HashSet<String>();
+        var markerAssignedIcon = new HashMap<String, String>();
+
+        java.util.function.Function<String, org.dynmap.markers.MarkerIcon> makeIcon = id ->
+                (org.dynmap.markers.MarkerIcon) Proxy.newProxyInstance(
+                        org.dynmap.markers.MarkerIcon.class.getClassLoader(),
+                        new Class<?>[]{org.dynmap.markers.MarkerIcon.class},
+                        (p, m, a) -> switch (m.getName()) {
+                            case "getMarkerIconID" -> id;
+                            case "deleteIcon" -> {
+                                deletedIcons.add(id);
+                                icons.remove(id);
+                                yield null;
+                            }
+                            default -> null;
+                        });
+        icons.put("default", makeIcon.apply("default"));
+
+        MarkerAPI markerApi = (MarkerAPI) Proxy.newProxyInstance(
+                MarkerAPI.class.getClassLoader(),
+                new Class<?>[]{MarkerAPI.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getMarkerSet" -> sets.get(args[0]);
+                    case "getMarkerIcon" -> icons.get(args[0]);
+                    case "createMarkerIcon" -> {
+                        String iconId = (String) args[0];
+                        var created = makeIcon.apply(iconId);
+                        icons.put(iconId, created);
+                        yield created;
+                    }
+                    case "createMarkerSet" -> {
+                        String setId = (String) args[0];
+                        var pointMap = new HashMap<String, org.dynmap.markers.Marker>();
+                        MarkerSet set = (MarkerSet) Proxy.newProxyInstance(
+                                MarkerSet.class.getClassLoader(),
+                                new Class<?>[]{MarkerSet.class},
+                                (p, m, a) -> switch (m.getName()) {
+                                    case "findMarker" -> pointMap.get(a[0]);
+                                    case "createMarker" -> {
+                                        String id = (String) a[0];
+                                        var ic = (org.dynmap.markers.MarkerIcon) a[7];
+                                        markerAssignedIcon.put(id, ic.getMarkerIconID());
+                                        var marker = (org.dynmap.markers.Marker) Proxy.newProxyInstance(
+                                                org.dynmap.markers.Marker.class.getClassLoader(),
+                                                new Class<?>[]{org.dynmap.markers.Marker.class},
+                                                (mp, mm, ma) -> switch (mm.getName()) {
+                                                    case "getMarkerID" -> id;
+                                                    case "hashCode" -> id.hashCode();
+                                                    case "equals" -> mp == ma[0];
+                                                    case "toString" -> id;
+                                                    case "setMarkerIcon" -> {
+                                                        markerAssignedIcon.put(id, ((org.dynmap.markers.MarkerIcon) ma[0]).getMarkerIconID());
+                                                        yield true;
+                                                    }
+                                                    case "deleteMarker" -> {
+                                                        pointMap.remove(id);
+                                                        yield null;
+                                                    }
+                                                    default -> null;
+                                                });
+                                        pointMap.put(id, marker);
+                                        yield marker;
+                                    }
+                                    case "getAreaMarkers" -> Set.of();
+                                    case "getMarkers" -> Set.copyOf(pointMap.values());
+                                    default -> null;
+                                });
+                        sets.put(setId, set);
+                        yield set;
+                    }
+                    default -> null;
+                });
+
+        var world = new WorldRef(UUID.randomUUID(), "world");
+        var descriptor = new LayerDescriptor("poi.statue", "poi", "poi", "Statues", false, 50, 50, Map.of());
+        var iconSpec = new org.misqzy.controlmap.core.model.IconSpec("statue", "control-map/poi/statue.png", 16, 32, 32, 32);
+        var point = new org.misqzy.controlmap.core.model.PointMarkerData(
+                "statue-1", 10, 64, 20, iconSpec, "Hero", "<b>Hero</b>", "<b>Hero</b>");
+        var layer = new RenderedLayer(descriptor, Map.of(), Map.of(point.id(), point));
+        var metadata = new FrameMetadata(List.of(descriptor), Map.of(iconSpec.key(), iconSpec), Map.of(), Map.of(), false);
+        var frame = new RenderFrame(metadata, Map.of(world, Map.of(descriptor.id(), layer)));
+
+        var backend = new DynmapBackend();
+        // First publish without icon bytes -> falls back to "default".
+        var preparedNoIcon = backend.prepareAsync(frame);
+        backend.publishPreparedWithApi(markerApi, preparedNoIcon);
+        assertEquals("default", markerAssignedIcon.get("world.statue-1"));
+
+        // Second publish with the same layer state but real icon bytes -> MUST update marker to custom icon!
+        var preparedWithIcon = new DynmapBackend.PreparedFrame(
+                preparedNoIcon.metadata(),
+                preparedNoIcon.layers(),
+                Map.of(iconSpec.path(), new byte[]{1, 2, 3})
+        );
+        backend.publishPreparedWithApi(markerApi, preparedWithIcon);
+        assertEquals("cm_statue", markerAssignedIcon.get("world.statue-1"));
+
+        // Removing the icon from metadata prunes it from Dynmap.
+        var emptyMeta = new FrameMetadata(List.of(descriptor), Map.of(), Map.of(), Map.of(), false);
+        var emptyPrepared = new DynmapBackend.PreparedFrame(emptyMeta, Map.of(), Map.of());
+        backend.publishPreparedWithApi(markerApi, emptyPrepared);
+        assertTrue(deletedIcons.contains("cm_statue"));
+    }
 }
