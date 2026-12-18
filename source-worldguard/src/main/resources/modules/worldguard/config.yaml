@@ -29,6 +29,7 @@ hidden-flags:
 - game-mode
 - 'command-on-*'
 - 'console-command-on-*'
+- '*-group'
 
 # Popups accept HTML. Placeholders: {id}, {region}, {name}, {world}, {type}, {owners}, {members}, {priority}, {min-y}, {max-y}, {flags}.
 # Custom WorldGuard flags (set via /rg flag <region> <flag> <value>):

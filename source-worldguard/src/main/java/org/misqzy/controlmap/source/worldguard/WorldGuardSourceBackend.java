@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
@@ -19,6 +21,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.domains.DefaultDomain;
 import com.sk89q.worldguard.protection.flags.Flag;
+import com.sk89q.worldguard.protection.flags.RegionGroupFlag;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedPolygonalRegion;
@@ -54,14 +57,17 @@ final class WorldGuardSourceBackend {
     private static final Set<String> WG_ROOT_COMMANDS = Set.of(
             "rg", "region", "regions", "worldguard:rg", "worldguard:region", "worldguard:regions"
     );
+    private static final Set<String> WG_ADMIN_COMMANDS = Set.of(
+            "wg", "worldguard", "worldguard:wg", "worldguard:worldguard"
+    );
     private static final Set<String> WG_MUTATING_SUBCOMMANDS = Set.of(
             "define", "def", "d", "create",
             "redefine", "update", "move",
             "claim",
             "remove", "rem", "delete", "del",
             "flag", "f",
-            "addowner", "ao", "removeowner", "remowner", "ro",
-            "addmember", "am", "removemember", "remmember", "rm",
+            "addowner", "addown", "ao", "removeowner", "remowner", "remown", "ro",
+            "addmember", "addmem", "am", "removemember", "remmember", "remmem", "rm",
             "setparent", "parent", "par",
             "setpriority", "priority", "pri",
             "load", "reload"
@@ -69,22 +75,22 @@ final class WorldGuardSourceBackend {
 
     private final AtomicBoolean forceNext = new AtomicBoolean(true);
     private final PlayerNameCache playerNameCache = new PlayerNameCache();
-    private @Nullable SourceContext context;
-    private @Nullable WorldGuardSettings settings;
-    private @Nullable WorldGuardFrameRenderer renderer;
-    private @Nullable Listener worldListener;
+    private volatile @Nullable WorldGuardSettings settings;
+    private volatile @Nullable WorldGuardFrameRenderer renderer;
+    private volatile @Nullable Listener worldListener;
     private volatile List<WorldGuardRegionSnapshot> latestRegions = List.of();
     private volatile boolean active;
 
     void enable(SourceContext context) throws Exception {
-        this.context = context;
-        this.settings = WorldGuardSettings.load(
+        WorldGuardFlags.verifyRegistered(context.environment().logger());
+        WorldGuardSettings loaded = WorldGuardSettings.load(
                 context.moduleDirectory(),
                 context.localization(),
                 context.ignoredWorlds(),
                 context.environment().backupManager(),
                 context.environment().logger());
-        this.renderer = new WorldGuardFrameRenderer(settings);
+        this.settings = loaded;
+        this.renderer = new WorldGuardFrameRenderer(loaded);
         this.forceNext.set(true);
         this.playerNameCache.clear();
         if (context.environment().pluginHandle() instanceof Plugin plugin && plugin.getServer() != null) {
@@ -128,9 +134,19 @@ final class WorldGuardSourceBackend {
     }
 
     private void scheduleRefresh(SourceContext ctx) {
-        ctx.environment().runGlobal(() -> {
+        Runnable trigger = () -> {
+            if (!active) {
+                return;
+            }
             forceNext.set(true);
             ctx.environment().requestRefresh();
+        };
+        ctx.environment().runGlobal(trigger);
+        // Follow-up refresh picks up async WorldGuard mutations (addowner/addmember/reload) and Folia region timing.
+        CompletableFuture.delayedExecutor(1500L, TimeUnit.MILLISECONDS).execute(() -> {
+            if (active) {
+                ctx.environment().runGlobal(trigger);
+            }
         });
     }
 
@@ -147,6 +163,9 @@ final class WorldGuardSourceBackend {
             return false;
         }
         String root = parts[0].toLowerCase(Locale.ROOT);
+        if (WG_ADMIN_COMMANDS.contains(root)) {
+            return parts[1].equalsIgnoreCase("reload");
+        }
         if (!WG_ROOT_COMMANDS.contains(root)) {
             return false;
         }
@@ -166,11 +185,11 @@ final class WorldGuardSourceBackend {
 
     void disable() {
         active = false;
-        if (worldListener != null) {
-            HandlerList.unregisterAll(worldListener);
-            worldListener = null;
+        Listener listener = worldListener;
+        worldListener = null;
+        if (listener != null) {
+            HandlerList.unregisterAll(listener);
         }
-        context = null;
         settings = null;
         renderer = null;
         latestRegions = List.of();
@@ -182,19 +201,23 @@ final class WorldGuardSourceBackend {
     }
 
     boolean hasRenderableLayers() {
-        return renderer != null && !renderer.declaredLayers().isEmpty();
+        WorldGuardFrameRenderer current = renderer;
+        return current != null && !current.declaredLayers().isEmpty();
     }
 
     List<LayerDescriptor> declaredLayers() {
-        return renderer == null ? List.of() : renderer.declaredLayers();
+        WorldGuardFrameRenderer current = renderer;
+        return current == null ? List.of() : current.declaredLayers();
     }
 
     Map<String, IconSpec> declaredIcons() {
-        return renderer == null ? Map.of() : renderer.declaredIcons();
+        WorldGuardFrameRenderer current = renderer;
+        return current == null ? Map.of() : current.declaredIcons();
     }
 
     boolean toolbarButtonRequested() {
-        return settings != null && settings.toolbarButton();
+        WorldGuardSettings current = settings;
+        return current != null && current.toolbarButton();
     }
 
     void requestFullRescan() {
@@ -202,7 +225,9 @@ final class WorldGuardSourceBackend {
     }
 
     @Nullable CaptureSession beginCapture(boolean includeMapData, boolean fullDue) {
-        if (!includeMapData || settings == null || renderer == null) {
+        WorldGuardSettings currentSettings = settings;
+        WorldGuardFrameRenderer currentRenderer = renderer;
+        if (!includeMapData || currentSettings == null || currentRenderer == null) {
             return null;
         }
         boolean run = forceNext.getAndSet(false) || fullDue;
@@ -210,19 +235,21 @@ final class WorldGuardSourceBackend {
             return null;
         }
         List<World> worlds = Bukkit.getWorlds().stream()
-                .filter(w -> !settings.ignoredWorlds().contains(w.getName().toLowerCase(Locale.ROOT)))
+                .filter(w -> !currentSettings.ignoredWorlds().contains(w.getName().toLowerCase(Locale.ROOT)))
                 .toList();
         return new WgCaptureSession(worlds);
     }
 
     SourceRenderResult processCapture(CapturedData captured) {
-        if (renderer == null || settings == null) {
+        WorldGuardSettings currentSettings = settings;
+        WorldGuardFrameRenderer currentRenderer = renderer;
+        if (currentRenderer == null || currentSettings == null) {
             return new SourceRenderResult(Map.of(), 0, 0);
         }
         var data = (WgCapturedData) captured;
-        List<WorldGuardRegionSnapshot> snapshots = materializeRegionsAsync(data.rawRegions(), settings, playerNameCache);
+        List<WorldGuardRegionSnapshot> snapshots = materializeRegionsAsync(data.rawRegions(), currentSettings, playerNameCache);
         latestRegions = snapshots;
-        var worlds = renderer.render(snapshots);
+        var worlds = currentRenderer.render(snapshots);
         return new SourceRenderResult(worlds, snapshots.size(), snapshots.size());
     }
 
@@ -235,6 +262,7 @@ final class WorldGuardSourceBackend {
     }
 
     Optional<DebugInfo> inspectDebug(String query) {
+        WorldGuardSettings currentSettings = settings;
         String worldFilter = null;
         String regionQuery = query;
         int colon = query.indexOf(':');
@@ -253,10 +281,20 @@ final class WorldGuardSourceBackend {
                 details.put("owners", region.owners().isEmpty() ? "-" : String.join(", ", region.owners()));
                 details.put("members", region.members().isEmpty() ? "-" : String.join(", ", region.members()));
                 details.put("flags", region.flags().isEmpty() ? "-" : region.flags().toString());
+                if (region.isHiddenByFlag()) {
+                    details.put("hidden-by-flag", "true");
+                }
+                if (currentSettings != null) {
+                    List<String> matched = currentSettings.layers().values().stream()
+                            .filter(layer -> layer.matches(region))
+                            .map(WorldGuardSettings.LayerConfig::key)
+                            .toList();
+                    details.put("layers", matched.isEmpty() ? "none" : String.join(", ", matched));
+                }
                 return Optional.of(new DebugInfo(region.id(), WorldGuardSourceModule.ID, details));
             }
         }
-        if (settings != null && settings.isRegionIgnored(regionQuery)) {
+        if (currentSettings != null && currentSettings.isRegionIgnored(regionQuery)) {
             var details = new LinkedHashMap<String, String>();
             details.put("ignored", "true");
             return Optional.of(new DebugInfo(regionQuery, WorldGuardSourceModule.ID, details));
@@ -325,8 +363,9 @@ final class WorldGuardSourceBackend {
             if (!rawFlags.isEmpty()) {
                 var level = new ArrayList<RawFlag>(rawFlags.size());
                 for (Map.Entry<Flag<?>, Object> entry : rawFlags.entrySet()) {
-                    if (entry.getKey() != null && entry.getValue() != null) {
-                        level.add(new RawFlag(entry.getKey().getName(), String.valueOf(entry.getValue())));
+                    Flag<?> flag = entry.getKey();
+                    if (flag != null && !(flag instanceof RegionGroupFlag) && entry.getValue() != null) {
+                        level.add(new RawFlag(flag.getName(), String.valueOf(entry.getValue())));
                     }
                 }
                 chain.add(level);
@@ -397,15 +436,27 @@ final class WorldGuardSourceBackend {
         var names = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         names.addAll(domain.players());
         for (UUID uuid : domain.uuids()) {
-            names.add(nameCache.resolve(uuid, id -> {
-                OfflinePlayer player = Bukkit.getOfflinePlayer(id);
-                return player.getName();
-            }));
+            names.add(nameCache.resolve(uuid, WorldGuardSourceBackend::resolveProfileNameSafe));
         }
         for (String group : domain.groups()) {
             names.add("g:" + group);
         }
         return List.copyOf(names);
+    }
+
+    private static @Nullable String resolveProfileNameSafe(UUID id) {
+        try {
+            var profile = WorldGuard.getInstance().getProfileCache().getIfPresent(id);
+            if (profile != null && profile.getName() != null && !profile.getName().isBlank()) {
+                return profile.getName();
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+        }
+        if (Bukkit.getServer() != null && Bukkit.isPrimaryThread()) {
+            OfflinePlayer player = Bukkit.getOfflinePlayer(id);
+            return player.getName();
+        }
+        return null;
     }
 
     record RawFlag(String name, String value) {}

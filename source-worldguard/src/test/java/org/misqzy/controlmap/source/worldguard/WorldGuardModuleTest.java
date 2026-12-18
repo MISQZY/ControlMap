@@ -129,9 +129,22 @@ class WorldGuardModuleTest {
         assertTrue(WorldGuardSourceBackend.isRegionMutationCommand("rg -w world define spawn"));
         assertTrue(WorldGuardSourceBackend.isRegionMutationCommand("region flag arena pvp allow"));
         assertTrue(WorldGuardSourceBackend.isRegionMutationCommand("/worldguard:rg remove old"));
+        assertTrue(WorldGuardSourceBackend.isRegionMutationCommand("/rg addmem arena Steve"));
+        assertTrue(WorldGuardSourceBackend.isRegionMutationCommand("/wg reload"));
         assertFalse(WorldGuardSourceBackend.isRegionMutationCommand("/rg info spawn"));
         assertFalse(WorldGuardSourceBackend.isRegionMutationCommand("/rg list"));
         assertFalse(WorldGuardSourceBackend.isRegionMutationCommand("/town new alpha"));
+
+        // Reject javascript:/data: center-icon schemes and hide *-group flags by default.
+        assertTrue(settings.isFlagHidden("pvp-group"));
+        java.nio.file.Files.writeString(tempDir.resolve("config.yaml"), """
+                layers:
+                  bad:
+                    center-icon:
+                      icon: 'javascript:alert(1)'
+                """);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> WorldGuardSettings.load(tempDir, STUB_LOCALIZATION, Set.of()));
     }
 
     @Test

@@ -3,9 +3,11 @@ package org.misqzy.controlmap.source.worldguard;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -62,7 +64,8 @@ public record WorldGuardSettings(
             "weather-lock",
             "game-mode",
             "command-on-*",
-            "console-command-on-*"
+            "console-command-on-*",
+            "*-group"
     );
     private static final Map<String, String> BUILTIN_FALLBACKS = Map.of(
             "worldguard.layers.regions.name", "WorldGuard Regions",
@@ -265,7 +268,7 @@ public record WorldGuardSettings(
             return null;
         }
         String iconPath = rawPath.strip().replace('\\', '/');
-        if (iconPath.startsWith("/") || iconPath.contains("..") || iconPath.contains("://")) {
+        if (!isRelativeIconPath(iconPath)) {
             throw new IllegalArgumentException("Invalid WorldGuard center-icon path: " + rawPath);
         }
         int anchorX = sec.getInt("anchor-x", 16);
@@ -312,14 +315,30 @@ public record WorldGuardSettings(
         };
     }
 
+    private static boolean isRelativeIconPath(String value) {
+        try {
+            URI uri = URI.create(value);
+            String path = uri.getPath();
+            return !uri.isAbsolute() && uri.getRawAuthority() == null
+                    && uri.getRawQuery() == null && uri.getRawFragment() == null
+                    && path != null && !path.isBlank()
+                    && !path.startsWith("/") && !path.contains("\\")
+                    && !Arrays.asList(path.split("/")).contains("..");
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
     private static ColorRgba parseColor(ConfigurationSection sec, String path, int defaultRgb, float defaultOpacity) {
         String raw = sec.getString(path + ".color");
-        var embeddedOpacity = ColorUtil.embeddedOpacity(raw);
-        int rgb = embeddedOpacity.isPresent() && raw != null
-                ? Integer.parseInt(raw.substring(1, 7), 16)
+        String trimmed = raw == null ? null : raw.strip();
+        var embeddedOpacity = ColorUtil.embeddedOpacity(trimmed);
+        int rgb = embeddedOpacity.isPresent() && trimmed != null
+                ? Integer.parseInt(trimmed.substring(1, 7), 16)
                 : defaultRgb;
-        double opacity = sec.contains(path + ".opacity", true)
-                ? sec.getDouble(path + ".opacity")
+        Object rawOpacity = sec.contains(path + ".opacity", true) ? sec.get(path + ".opacity") : null;
+        double opacity = rawOpacity instanceof Number number
+                ? number.doubleValue()
                 : embeddedOpacity.orElse(defaultOpacity);
         if (!Double.isFinite(opacity)) {
             opacity = defaultOpacity;

@@ -35,6 +35,7 @@ public final class WorldGuardFrameRenderer {
     private final Map<String, LayerDescriptor> descriptors;
     private final List<LayerDescriptor> orderedDescriptors;
     private final Map<String, IconSpec> declaredIcons;
+    private final Set<String> availableLocales;
     private List<WorldGuardRegionSnapshot> previousRegions = List.of();
     private Map<WorldRef, Map<String, RenderedLayer>> previousResult = Map.of();
 
@@ -65,6 +66,7 @@ public final class WorldGuardFrameRenderer {
         this.descriptors = Map.copyOf(map);
         this.orderedDescriptors = List.copyOf(map.values());
         this.declaredIcons = Map.copyOf(icons);
+        this.availableLocales = computeAvailableLocales(settings);
     }
 
     public List<LayerDescriptor> declaredLayers() {
@@ -85,11 +87,14 @@ public final class WorldGuardFrameRenderer {
             if (region.isHiddenByFlag()) {
                 continue;
             }
+            Map<String, String> values = null;
             for (LayerConfig cfg : settings.layers().values()) {
                 if (!cfg.matches(region)) {
                     continue;
                 }
-                Map<String, String> values = buildValues(region, null);
+                if (values == null) {
+                    values = buildValues(region, null);
+                }
                 AreaMarkerData area = toAreaMarker(cfg, region, values);
                 groupedAreas.computeIfAbsent(region.world(), ignored -> new LinkedHashMap<>())
                         .computeIfAbsent(cfg.key(), ignored -> new LinkedHashMap<>())
@@ -130,7 +135,7 @@ public final class WorldGuardFrameRenderer {
                 labelOverride != null ? Map.of() : cfg.markerLabelTranslations(),
                 label,
                 values,
-                availableLocales(),
+                availableLocales,
                 locale -> buildValues(region, locale)
         );
         ColorRgba lineOverride = region.colorOverride(cfg.lineColor().opacity());
@@ -179,11 +184,11 @@ public final class WorldGuardFrameRenderer {
                 labelOverride != null ? Map.of() : iconCfg.labelTranslations(),
                 label,
                 values,
-                availableLocales(),
+                availableLocales,
                 locale -> buildValues(region, locale)
         );
         double y = switch (cfg.heightMode()) {
-            case EXTRUDE -> (region.minY() + region.maxY()) * 0.5;
+            case EXTRUDE -> (region.minY() + region.maxY() + 1.0) * 0.5;
             case SPAWN -> region.maxY() + 1.0 + cfg.heightOffset();
             case FIXED -> cfg.yLevel() + cfg.heightOffset();
         };
@@ -198,6 +203,9 @@ public final class WorldGuardFrameRenderer {
     }
 
     private static ReferencePoint centerReference(Footprint footprint, double y) {
+        if (footprint.outline().isEmpty()) {
+            return new ReferencePoint(0.0, y, 0.0);
+        }
         double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
         double minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
         for (Footprint.Point p : footprint.outline()) {
@@ -217,12 +225,12 @@ public final class WorldGuardFrameRenderer {
         };
     }
 
-    private Set<String> availableLocales() {
+    private static Set<String> computeAvailableLocales(WorldGuardSettings settings) {
         var locales = new TreeSet<String>();
         locales.addAll(settings.flagNameTranslations().keySet());
         locales.addAll(settings.flagValueTranslations().keySet());
         locales.addAll(settings.regionTypeTranslations().keySet());
-        return locales;
+        return Set.copyOf(locales);
     }
 
     private Map<String, String> buildValues(WorldGuardRegionSnapshot region, @Nullable String locale) {
