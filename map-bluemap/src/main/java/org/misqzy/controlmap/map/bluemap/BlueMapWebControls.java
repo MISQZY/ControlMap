@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.WeakHashMap;
@@ -77,16 +79,20 @@ public final class BlueMapWebControls {
     private void onBlueMapEnable(BlueMapAPI api) {
         if (REGISTERED_APIS.contains(api)) {
             environment.runAsync(() -> {
-                try {
-                    installAssets(api.getWebApp().getWebRoot(), metadata);
-                } catch (IOException exception) {
-                    environment.logger().log(Level.WARNING, "Could not refresh BlueMap web controls", exception);
-                }
+                refreshInstalledAssets(api);
                 onApiEnabled.run();
             });
             return;
         }
         registerAssets(api);
+    }
+
+    private synchronized void refreshInstalledAssets(BlueMapAPI api) {
+        try {
+            installAssets(api.getWebApp().getWebRoot(), metadata);
+        } catch (IOException exception) {
+            environment.logger().log(Level.WARNING, "Could not refresh BlueMap web controls", exception);
+        }
     }
 
     private synchronized void registerAssets(BlueMapAPI api) {
@@ -95,16 +101,16 @@ public final class BlueMapWebControls {
         Path directory = webRoot.resolve(DIRECTORY);
         try {
             installAssets(webRoot, metadata);
+            if (REGISTERED_APIS.add(api)) {
+                String version = "?v=" + environment.pluginVersion() + "-" + assetStamp(directory);
+                webApp.registerStyle(DIRECTORY + "/control-map.css" + version);
+                webApp.registerScript(DIRECTORY + "/layer-controls.js" + version);
+            }
         } catch (IOException exception) {
             environment.logger().log(Level.WARNING, "Could not install BlueMap web controls", exception);
-            return;
+        } finally {
+            onApiEnabled.run();
         }
-        if (REGISTERED_APIS.add(api)) {
-            String version = "?v=" + environment.pluginVersion() + "-" + assetStamp(directory);
-            webApp.registerStyle(DIRECTORY + "/control-map.css" + version);
-            webApp.registerScript(DIRECTORY + "/layer-controls.js" + version);
-        }
-        onApiEnabled.run();
     }
 
     static String assetStamp(Path directory) {
@@ -132,18 +138,30 @@ public final class BlueMapWebControls {
         writeSettings(directory, metadata);
     }
 
-    private void installIcons(Path webRoot, FrameMetadata metadata) throws IOException {
+    void installIcons(Path webRoot, FrameMetadata metadata) throws IOException {
         Path normalizedRoot = webRoot.toAbsolutePath().normalize();
         for (IconSpec icon : metadata.icons().values()) {
-            Path target = normalizedRoot.resolve(icon.path()).normalize();
-            if (!target.startsWith(normalizedRoot)) {
+            String rawPath = icon.path();
+            if (rawPath == null || rawPath.isBlank()
+                    || rawPath.startsWith("http://") || rawPath.startsWith("https://")) {
                 continue;
             }
-            var bytes = environment.loadIconBytes(icon.path());
+            Path target;
+            try {
+                target = normalizedRoot.resolve(rawPath).normalize();
+            } catch (InvalidPathException exception) {
+                if (warnedIcons.add(rawPath)) {
+                    environment.logger().warning("BlueMap: invalid icon path '" + rawPath + "'");
+                }
+                continue;
+            }
+            if (!target.startsWith(normalizedRoot) || target.equals(normalizedRoot)) {
+                continue;
+            }
+            var bytes = environment.loadIconBytes(rawPath);
             if (bytes.isEmpty()) {
-                if (!icon.path().startsWith("http://") && !icon.path().startsWith("https://")
-                        && !Files.isRegularFile(target) && warnedIcons.add(icon.path())) {
-                    environment.logger().warning("BlueMap: icon image not found for path '" + icon.path() + "'");
+                if (!Files.isRegularFile(target) && warnedIcons.add(rawPath)) {
+                    environment.logger().warning("BlueMap: icon image not found for path '" + rawPath + "'");
                 }
                 continue;
             }
@@ -164,7 +182,7 @@ public final class BlueMapWebControls {
         }
         metadata.toolbarTranslations().forEach((action, translations) ->
                 new TreeMap<>(translations).forEach((locale, label) ->
-                        script.append("&toolbar.").append(encodeKey(action)).append('.').append(encodeKey(locale))
+                        script.append("&toolbar.").append(encodeKey(action)).append('.').append(encodeLocale(locale))
                                 .append('=').append(encodeLabel(label))));
         for (LayerDescriptor layer : metadata.layers()) {
             String id = encodeKey(BlueMapPublisher.setId(layer.id()));
@@ -174,16 +192,16 @@ public final class BlueMapWebControls {
             script.append("&render-order.").append(id).append('=').append(layer.renderOrder());
             var translations = new TreeMap<>(layer.nameTranslations());
             translations.forEach((locale, label) ->
-                    script.append("&label.").append(id).append('.').append(encodeKey(locale))
+                    script.append("&label.").append(id).append('.').append(encodeLocale(locale))
                             .append('=').append(encodeLabel(label)));
         }
         metadata.groupTranslations().forEach((group, translations) ->
                 new TreeMap<>(translations).forEach((locale, label) ->
-                        script.append("&group.").append(encodeKey(group)).append('.').append(encodeKey(locale))
+                        script.append("&group.").append(encodeKey(group)).append('.').append(encodeLocale(locale))
                                 .append('=').append(encodeLabel(label))));
         metadata.moduleTranslations().forEach((module, translations) ->
                 new TreeMap<>(translations).forEach((locale, label) ->
-                        script.append("&module.").append(encodeKey(module)).append('.').append(encodeKey(locale))
+                        script.append("&module.").append(encodeKey(module)).append('.').append(encodeLocale(locale))
                                 .append('=').append(encodeLabel(label))));
         metadata.icons().forEach((key, icon) -> {
             String encodedKey = encodeKey(key);
@@ -198,6 +216,10 @@ public final class BlueMapWebControls {
             }
         });
         AtomicFiles.writeString(directory.resolve(SETTINGS_FILE), script, true);
+    }
+
+    private static String encodeLocale(String locale) {
+        return encodeKey(locale.toLowerCase(Locale.ROOT).replace('-', '_'));
     }
 
     private static String encodeKey(String key) {

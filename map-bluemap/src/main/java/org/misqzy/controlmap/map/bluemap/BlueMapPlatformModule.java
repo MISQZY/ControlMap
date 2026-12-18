@@ -35,49 +35,58 @@ public final class BlueMapPlatformModule implements MapPlatformModule {
         if (!context.environment().isPluginPresent("BlueMap")) {
             return;
         }
-        if (backend == null) {
-            backend = new BlueMapBackend();
+        var current = backend;
+        if (current == null) {
+            current = new BlueMapBackend();
+            backend = current;
         }
-        backend.onLoad(context);
+        current.onLoad(context);
     }
 
     @Override
     public void enable(MapPlatformContext context, FrameMetadata metadata) {
-        if (backend == null) {
-            backend = new BlueMapBackend();
+        var current = backend;
+        if (current == null) {
+            current = new BlueMapBackend();
+            backend = current;
         }
-        backend.enable(context, metadata);
+        current.enable(context, metadata);
     }
 
     @Override
     public void updateMetadata(FrameMetadata metadata) {
-        if (backend != null) {
-            backend.updateMetadata(metadata);
+        var current = backend;
+        if (current != null) {
+            current.updateMetadata(metadata);
         }
     }
 
     @Override
     public boolean isReady() {
-        return backend != null && backend.isReady();
+        var current = backend;
+        return current != null && current.isReady();
     }
 
     @Override
     public long readinessGeneration() {
-        return backend == null ? 0L : backend.readinessGeneration();
+        var current = backend;
+        return current == null ? 0L : current.readinessGeneration();
     }
 
     @Override
     public void publish(RenderFrame frame) {
-        if (backend != null) {
-            backend.publish(frame);
+        var current = backend;
+        if (current != null) {
+            current.publish(frame);
         }
     }
 
     @Override
     public void disable() {
-        if (backend != null) {
-            backend.disable();
-            backend = null;
+        var current = backend;
+        backend = null;
+        if (current != null) {
+            current.disable();
         }
     }
 }

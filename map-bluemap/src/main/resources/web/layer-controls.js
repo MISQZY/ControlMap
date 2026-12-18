@@ -4,8 +4,10 @@
     }
     window.__controlMapControlsLoaded = true;
     const svgNs = "http://www.w3.org/2000/svg";
-    const scriptUrl = document.currentScript?.src || location.href;
-    const settingsUrl = new URL("controls-settings.txt", scriptUrl);
+    const scriptUrl = document.currentScript?.src;
+    const settingsUrl = scriptUrl
+        ? new URL("controls-settings.txt", scriptUrl)
+        : new URL("control-map/controls-settings.txt", location.href);
     let labels = new URLSearchParams();
     let settingsBody;
     const layerLabels = new Map();
@@ -21,6 +23,8 @@
     let appliedShapeLocales = new WeakMap();
     let appliedPointLocales = new WeakMap();
     let appliedPointSizes = new WeakMap();
+    const shapeLabelCache = new Map();
+    const enforcedHiddenSetObjects = new WeakSet();
     let hiddenModules = loadHiddenModules();
     let layersButton = null;
     let layersPanel = null;
@@ -34,6 +38,10 @@
     let searchOpen = false;
     let searchEntriesCache = null;
     let searchEntriesLocale = "";
+    let searchEntriesSetsRef = null;
+    let searchEntriesMapId = "";
+    let observedMapContainer = null;
+    let mapContainerObserver = null;
 
     function loadHiddenModules() {
         try {
@@ -217,18 +225,20 @@
         }
     }
 
-    function setModuleVisible(moduleId, visible, sets) {
+    function applyModuleVisibility(moduleId, visible, sets) {
         const moduleSets = activeModules(sets).get(moduleId) || [];
         if (visible) {
             const saved = hiddenModules.get(moduleId);
             if (saved) {
+                const anySavedVisible = moduleSets.some(([setId]) => saved.get(setId) === true);
                 const applied = new Set();
                 for (const [setId, set] of moduleSets) {
-                    if (saved.has(setId)) {
-                        set.visible = saved.get(setId);
-                        persistNativeVisibility(setId, set, set.visible);
-                        applied.add(setId);
-                    }
+                    const targetVisible = anySavedVisible
+                        ? (saved.has(setId) ? Boolean(saved.get(setId)) : true)
+                        : true;
+                    set.visible = targetVisible;
+                    persistNativeVisibility(setId, set, targetVisible);
+                    applied.add(setId);
                 }
                 for (const [setId, prevVisible] of saved) {
                     if (!applied.has(setId)) {
@@ -246,13 +256,18 @@
             const saved = hiddenModules.get(moduleId) || new Map();
             for (const [setId, set] of moduleSets) {
                 if (!saved.has(setId)) {
-                    saved.set(setId, set.visible);
+                    saved.set(setId, Boolean(set.visible));
                 }
                 set.visible = false;
+                enforcedHiddenSetObjects.add(set);
                 persistNativeVisibility(setId, set, false);
             }
             hiddenModules.set(moduleId, saved);
         }
+    }
+
+    function setModuleVisible(moduleId, visible, sets) {
+        applyModuleVisibility(moduleId, visible, sets);
         saveHiddenModules();
         updateControls();
         if (layersOpen) {
@@ -263,8 +278,17 @@
     function setAllModulesVisible(visible, sets) {
         const modules = activeModules(sets);
         for (const moduleId of modules.keys()) {
-            setModuleVisible(moduleId, visible, sets);
+            applyModuleVisibility(moduleId, visible, sets);
         }
+        saveHiddenModules();
+        updateControls();
+        if (layersOpen) {
+            renderLayersDropdown(currentLocale(), markerSets());
+        }
+    }
+
+    function isModuleHidden(moduleId, moduleSets) {
+        return !moduleSets.some(([, set]) => set.visible);
     }
 
     function renderLayersDropdown(locale, sets) {
@@ -274,8 +298,8 @@
         const modules = activeModules(sets);
         const signatureParts = [locale];
         for (const [moduleId, moduleSets] of modules) {
-            const isHidden = hiddenModules.has(moduleId) || !moduleSets.some(([, set]) => set.visible);
-            signatureParts.push(moduleId + ":" + (isHidden ? "0" : "1"));
+            const hidden = isModuleHidden(moduleId, moduleSets);
+            signatureParts.push(moduleId + ":" + (hidden ? "0" : "1"));
         }
         const signature = signatureParts.join("|");
         if (signature === lastLayersSignature) {
@@ -294,15 +318,15 @@
         list.className = "control-map-layers-list";
         let anyVisible = false;
         for (const [moduleId, moduleSets] of modules) {
-            const isHidden = hiddenModules.has(moduleId) || !moduleSets.some(([, set]) => set.visible);
-            if (!isHidden) {
+            const hidden = isModuleHidden(moduleId, moduleSets);
+            if (!hidden) {
                 anyVisible = true;
             }
             const row = document.createElement("button");
             row.type = "button";
             row.className = "control-map-module-row";
             row.setAttribute("role", "switch");
-            row.setAttribute("aria-checked", String(!isHidden));
+            row.setAttribute("aria-checked", String(!hidden));
 
             const nameSpan = document.createElement("span");
             nameSpan.className = "control-map-module-name";
@@ -313,7 +337,11 @@
             switchEl.setAttribute("aria-hidden", "true");
 
             row.append(nameSpan, switchEl);
-            row.addEventListener("click", () => setModuleVisible(moduleId, isHidden, markerSets()));
+            row.addEventListener("click", () => {
+                const currentSets = markerSets();
+                const currentModuleSets = activeModules(currentSets).get(moduleId) || [];
+                setModuleVisible(moduleId, isModuleHidden(moduleId, currentModuleSets), currentSets);
+            });
             list.append(row);
         }
         layersPanel.append(list);
@@ -326,7 +354,13 @@
             footer.textContent = translated("toolbar." + actionKey + ".", locale)
                 || labels.get("toolbar." + actionKey + ".en")
                 || (anyVisible ? "Hide all layers" : "Show all layers");
-            footer.addEventListener("click", () => setAllModulesVisible(!anyVisible, markerSets()));
+            footer.addEventListener("click", () => {
+                const currentSets = markerSets();
+                const currentModules = activeModules(currentSets);
+                const currentlyAnyVisible = [...currentModules.entries()]
+                    .some(([id, mSets]) => !isModuleHidden(id, mSets));
+                setAllModulesVisible(!currentlyAnyVisible, currentSets);
+            });
             layersPanel.append(footer);
         }
     }
@@ -416,7 +450,13 @@
                 if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) {
                     continue;
                 }
-                const dedupeKey = setId + "\0" + label.toLowerCase();
+                const markerId = typeof marker.data?.id === "string" ? marker.data.id : "";
+                const entityId = (marker.data?.type === "shape" || marker.data?.type === "extrude")
+                    ? markerId.replace(/\.\d+$/, "")
+                    : markerId;
+                const dedupeKey = entityId
+                    ? setId + "\0id:" + entityId
+                    : setId + "\0" + label.toLowerCase() + "@" + Math.round(pos.x) + "," + Math.round(pos.z);
                 if (seen.has(dedupeKey)) {
                     continue;
                 }
@@ -426,6 +466,7 @@
                     lower: label.toLowerCase(),
                     layerName,
                     moduleId,
+                    setId,
                     set,
                     x: pos.x,
                     y: Number.isFinite(pos.y) ? pos.y : 64,
@@ -442,18 +483,19 @@
         }
         if (entry.set && !entry.set.visible) {
             entry.set.visible = true;
-            persistNativeVisibility(entry.set.data?.id || "", entry.set, true);
+            persistNativeVisibility(entry.setId || entry.set.data?.id || "", entry.set, true);
         }
         const viewer = window.bluemap?.mapViewer;
         const controls = viewer?.controlsManager;
         if (typeof controls?.controls?.stopFollowingPlayerMarker === "function") {
             controls.controls.stopFollowingPlayerMarker();
         }
+        const targetY = controls && controls.distance === 0 ? entry.y + 12 : entry.y;
         if (controls?.position?.set) {
-            controls.position.set(entry.x, entry.y, entry.z);
+            controls.position.set(entry.x, targetY, entry.z);
         } else if (controls?.position) {
             controls.position.x = entry.x;
-            controls.position.y = entry.y;
+            controls.position.y = targetY;
             controls.position.z = entry.z;
         }
         if (controls && typeof controls.distance === "number" && controls.distance > 250) {
@@ -469,9 +511,14 @@
         }
         const locale = currentLocale();
         const query = searchInput.value.trim().toLowerCase();
-        if (!searchEntriesCache || searchEntriesLocale !== locale) {
+        const currentSets = markerSets();
+        const currentMapId = window.bluemap?.mapViewer?.map?.data?.id || "";
+        if (!searchEntriesCache || searchEntriesLocale !== locale
+                || searchEntriesSetsRef !== currentSets || searchEntriesMapId !== currentMapId) {
             searchEntriesCache = collectSearchEntries(locale);
             searchEntriesLocale = locale;
+            searchEntriesSetsRef = currentSets;
+            searchEntriesMapId = currentMapId;
         }
         const filtered = query
             ? searchEntriesCache.filter(e => e.lower.includes(query) || e.layerName.toLowerCase().includes(query))
@@ -566,6 +613,7 @@
             appliedShapeLocales = new WeakMap();
             appliedPointLocales = new WeakMap();
             appliedPointSizes = new WeakMap();
+            shapeLabelCache.clear();
             lastLayersSignature = "";
             searchEntriesCache = null;
             labels = new URLSearchParams(body);
@@ -661,7 +709,7 @@
     }
 
     function hideSetIfModuleHidden(setId, set) {
-        if (!hiddenModules.size || !set || set.data?.toggleable === false) {
+        if (!hiddenModules.size || !set || set.data?.toggleable === false || enforcedHiddenSetObjects.has(set)) {
             return false;
         }
         const moduleId = resolveModuleForSet(setId);
@@ -677,6 +725,7 @@
             saved.set(setId, Boolean(set.visible));
             changed = true;
         }
+        enforcedHiddenSetObjects.add(set);
         if (set.visible) {
             set.visible = false;
             persistNativeVisibility(setId, set, false);
@@ -713,7 +762,34 @@
         }
     }
 
+    function ensureMapContainerObserver() {
+        const container = document.getElementById("map-container");
+        if (!container || container === observedMapContainer) {
+            return;
+        }
+        if (mapContainerObserver) {
+            mapContainerObserver.disconnect();
+        }
+        observedMapContainer = container;
+        mapContainerObserver = new MutationObserver(records => {
+            const locale = currentLocale();
+            for (const record of records) {
+                for (const node of record.addedNodes) {
+                    if (!(node instanceof Element)) {
+                        continue;
+                    }
+                    if (node.matches(popupSelector)) {
+                        updatePopup(node, locale);
+                    }
+                    node.querySelectorAll(popupSelector).forEach(popup => updatePopup(popup, locale));
+                }
+            }
+        });
+        mapContainerObserver.observe(container, {childList: true, subtree: true});
+    }
+
     function updateControls() {
+        ensureMapContainerObserver();
         const locale = currentLocale();
         const sets = markerSets();
         hookMarkerSets(sets);
@@ -801,20 +877,23 @@
     }
 
     function resolvePointSize(marker, icon) {
+        const markerId = marker.data?.id;
+        if (typeof markerId === "string") {
+            const parts = markerId.split(".");
+            const type = parts.length >= 2 ? parts[parts.length - 2] : "";
+            const byKey = pointSizes.get(type);
+            if (byKey) {
+                return byKey;
+            }
+        }
         const iconAddr = marker.data?.icon || icon.getAttribute("src") || "";
         if (iconAddr) {
-            const cleanAddr = iconAddr.split("?")[0];
+            const cleanAddr = iconAddr.split(/[?#]/)[0];
             for (const [path, size] of pointPathSizes) {
                 if (cleanAddr === path || cleanAddr.endsWith("/" + path)) {
                     return size;
                 }
             }
-        }
-        const markerId = marker.data?.id;
-        if (typeof markerId === "string") {
-            const parts = markerId.split(".");
-            const type = parts.length >= 2 ? parts[parts.length - 2] : "";
-            return pointSizes.get(type) ?? null;
         }
         return null;
     }
@@ -836,6 +915,21 @@
         appliedPointSizes.set(icon, {size, src: iconAddr});
     }
 
+    function extractShapeLabel(detail, locale) {
+        const cacheKey = locale + "\0" + detail;
+        if (shapeLabelCache.has(cacheKey)) {
+            return shapeLabelCache.get(cacheKey);
+        }
+        const parsed = domParser.parseFromString(detail, "text/html");
+        const popup = parsed.querySelector(popupSelector);
+        const label = popup ? resolvePopupLabel(popup, locale) : "";
+        if (shapeLabelCache.size > 2000) {
+            shapeLabelCache.clear();
+        }
+        shapeLabelCache.set(cacheKey, label);
+        return label;
+    }
+
     function localizeShape(marker, locale) {
         const detail = marker.data?.detail;
         const cached = appliedShapeLocales.get(marker);
@@ -849,13 +943,7 @@
             appliedShapeLocales.set(marker, {locale, detail, label: ""});
             return;
         }
-        const parsed = domParser.parseFromString(detail, "text/html");
-        const popup = parsed.querySelector(popupSelector);
-        if (!popup) {
-            appliedShapeLocales.set(marker, {locale, detail, label: ""});
-            return;
-        }
-        const label = resolvePopupLabel(popup, locale);
+        const label = extractShapeLabel(detail, locale);
         if (label && marker.data.label !== label) {
             marker.data.label = label;
         }
@@ -865,6 +953,9 @@
     function updateGroupHeadings(locale) {
         const firstItems = new Map();
         for (const item of document.querySelectorAll(".side-menu .marker-set[title]")) {
+            if (layerLabels.has(item.title)) {
+                item.dataset.cmSetId = item.title;
+            }
             const setId = item.dataset.cmSetId ??= item.title;
             const localized = localizedLabel(setId, locale);
             if (localized && item.title !== localized) {
@@ -989,29 +1080,29 @@
     enforceHiddenModules(initialSets);
 
     readSettings();
-    window.setInterval(readSettings, 15000);
+    window.setInterval(() => {
+        if (!document.hidden) {
+            readSettings();
+        }
+    }, 15000);
     new MutationObserver(() => {
         updateControls();
         const locale = currentLocale();
         document.querySelectorAll(popupSelector).forEach(popup => updatePopup(popup, locale));
+        if (searchOpen) {
+            renderSearchResults();
+        }
     }).observe(document.documentElement, {attributes: true, attributeFilter: ["lang"]});
 
-    const mapContainer = document.getElementById("map-container");
-    if (mapContainer) {
-        new MutationObserver(records => {
-            const locale = currentLocale();
-            for (const record of records) {
-                for (const node of record.addedNodes) {
-                    if (!(node instanceof Element)) {
-                        continue;
-                    }
-                    if (node.matches(popupSelector)) {
-                        updatePopup(node, locale);
-                    }
-                    node.querySelectorAll(popupSelector).forEach(popup => updatePopup(popup, locale));
-                }
-            }
-        }).observe(mapContainer, {childList: true, subtree: true});
-    }
-    window.setInterval(updateControls, 500);
+    ensureMapContainerObserver();
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+            updateControls();
+        }
+    });
+    window.setInterval(() => {
+        if (!document.hidden) {
+            updateControls();
+        }
+    }, 500);
 })();

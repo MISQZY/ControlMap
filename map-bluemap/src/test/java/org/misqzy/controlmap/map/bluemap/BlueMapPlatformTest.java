@@ -157,4 +157,50 @@ class BlueMapPlatformTest {
         assertEquals(10.0, poi.getMinDistance());
         assertEquals(250.0, poi.getMaxDistance());
     }
+
+    @Test
+    void normalizesLocaleKeysAndSafelySkipsInvalidOrRemoteIcons() throws Exception {
+        var descriptor = new LayerDescriptor("towny.towns", "towny", "basic", "Towns", false, 10, 10,
+                Map.of("en-US", "Towns", "RU", "Города"));
+        var metadata = new FrameMetadata(
+                List.of(descriptor),
+                Map.of(
+                        "remote", new IconSpec("remote", "https://example.com/icon.png", 8, 8, 16, 16),
+                        "escape", new IconSpec("escape", "../evil.png", 8, 8, 16, 16),
+                        "root", new IconSpec("root", ".", 8, 8, 16, 16),
+                        "bad", new IconSpec("bad", "bad\0path.png", 8, 8, 16, 16),
+                        "ok", new IconSpec("ok", "control-map/ok.png", 8, 8, 16, 16)
+                ),
+                Map.of("basic", Map.of("PT-BR", "Básico")),
+                Map.of("towny", Map.of("ZH-CN", "城镇")),
+                Map.of("layers", Map.of("DE-DE", "Ebenen")),
+                true
+        );
+
+        BlueMapWebControls.writeSettings(tempDir, metadata);
+        String body = Files.readString(tempDir.resolve("controls-settings.txt"));
+        assertTrue(body.contains("&label.control-map.towny.towns.en_us=Towns"));
+        assertTrue(body.contains("&label.control-map.towny.towns.ru="));
+        assertTrue(body.contains("&group.basic.pt_br="));
+        assertTrue(body.contains("&module.towny.zh_cn="));
+        assertTrue(body.contains("&toolbar.layers.de_de=Ebenen"));
+
+        var stubEnv = (org.misqzy.controlmap.core.module.ModuleEnvironment) java.lang.reflect.Proxy.newProxyInstance(
+                org.misqzy.controlmap.core.module.ModuleEnvironment.class.getClassLoader(),
+                new Class<?>[]{org.misqzy.controlmap.core.module.ModuleEnvironment.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "loadIconBytes" -> "control-map/ok.png".equals(args[0])
+                            ? java.util.Optional.of(new byte[]{1, 2, 3})
+                            : java.util.Optional.empty();
+                    case "logger" -> java.util.logging.Logger.getAnonymousLogger();
+                    case "dataDirectory" -> tempDir;
+                    case "pluginVersion" -> "1.0.0";
+                    default -> null;
+                });
+        Path webRoot = tempDir.resolve("webroot");
+        Files.createDirectories(webRoot);
+        var controls = new BlueMapWebControls(stubEnv, () -> {});
+        controls.installIcons(webRoot, metadata);
+        assertTrue(Files.isRegularFile(webRoot.resolve("control-map/ok.png")));
+    }
 }

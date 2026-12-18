@@ -14,44 +14,60 @@ final class BlueMapBackend {
     private final AtomicLong generation = new AtomicLong();
     private final BlueMapPublisher publisher = new BlueMapPublisher();
     private volatile BlueMapFrameAdapter adapter = new BlueMapFrameAdapter();
-    private @Nullable BlueMapWebControls webControls;
+    private volatile @Nullable BlueMapWebControls webControls;
     private volatile @Nullable MapPlatformContext context;
+    private volatile boolean closed;
 
     void onLoad(MapPlatformContext context) {
         this.context = context;
+        this.closed = false;
         if (webControls == null) {
-            webControls = new BlueMapWebControls(context.environment(), () -> {
-                generation.incrementAndGet();
-                context.requestRepublish().run();
+            var controls = new BlueMapWebControls(context.environment(), () -> {
+                if (!closed) {
+                    generation.incrementAndGet();
+                    context.requestRepublish().run();
+                }
             });
-            webControls.start();
+            webControls = controls;
+            controls.start();
         }
     }
 
     void enable(MapPlatformContext context, FrameMetadata metadata) {
         this.context = context;
+        this.closed = false;
         this.adapter = new BlueMapFrameAdapter();
         publisher.open();
         publisher.setEmptyLayerSets(adapter.emptyLayerSets(metadata));
-        if (webControls == null) {
-            webControls = new BlueMapWebControls(context.environment(), () -> {
-                generation.incrementAndGet();
-                context.requestRepublish().run();
+        var existing = webControls;
+        if (existing == null) {
+            var controls = new BlueMapWebControls(context.environment(), () -> {
+                if (!closed) {
+                    generation.incrementAndGet();
+                    context.requestRepublish().run();
+                }
             });
-            webControls.setMetadata(metadata);
-            webControls.start();
+            webControls = controls;
+            controls.setMetadata(metadata);
+            controls.start();
         } else {
             updateMetadata(metadata);
         }
     }
 
     void updateMetadata(FrameMetadata metadata) {
+        if (closed) {
+            return;
+        }
         publisher.setEmptyLayerSets(adapter.emptyLayerSets(metadata));
         BlueMapWebControls controls = webControls;
         MapPlatformContext currentContext = context;
         if (controls != null) {
             controls.setMetadata(metadata);
             Runnable task = () -> {
+                if (closed) {
+                    return;
+                }
                 try {
                     controls.update(metadata);
                 } catch (IOException exception) {
@@ -77,15 +93,20 @@ final class BlueMapBackend {
     }
 
     void publish(RenderFrame frame) {
+        if (closed) {
+            return;
+        }
         var adapted = adapter.adapt(frame);
         publisher.publish(adapted);
     }
 
     void disable() {
+        closed = true;
         publisher.close();
-        if (webControls != null) {
-            webControls.stop();
-            webControls = null;
+        var controls = webControls;
+        webControls = null;
+        if (controls != null) {
+            controls.stop();
         }
     }
 }

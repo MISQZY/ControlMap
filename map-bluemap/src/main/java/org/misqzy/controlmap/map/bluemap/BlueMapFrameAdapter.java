@@ -87,11 +87,15 @@ public final class BlueMapFrameAdapter {
         layer.areas().forEach((areaId, areaData) -> {
             CachedArea prev = reusedSet ? previousLayer.areas().get(areaId) : null;
             if (prev == null || !prev.source().equals(areaData)) {
-                if (prev != null) {
-                    prev.markers().keySet().forEach(setMarkers::remove);
-                }
                 Map<String, Marker> created = buildAreaMarkers(areaData);
                 setMarkers.putAll(created);
+                if (prev != null) {
+                    for (String oldKey : prev.markers().keySet()) {
+                        if (!created.containsKey(oldKey)) {
+                            setMarkers.remove(oldKey);
+                        }
+                    }
+                }
                 prev = new CachedArea(areaData, created);
             }
             areaCache.put(areaId, prev);
