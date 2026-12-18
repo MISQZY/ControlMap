@@ -98,5 +98,10 @@ class PoiJsonCodecTest {
         assertEquals(1, result.invalidEntries());
         assertEquals(1, result.markers().size());
         assertEquals("statue-9", result.markers().getFirst().id());
+
+        // Windows editors (e.g. Notepad / PowerShell Set-Content) often prepend UTF-8 BOM.
+        var withBom = PoiJsonCodec.decode("\uFEFF" + mixed);
+        assertEquals(1, withBom.markers().size());
+        assertEquals("statue-9", withBom.markers().getFirst().id());
     }
 }

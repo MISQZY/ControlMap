@@ -77,7 +77,11 @@ public final class PoiJsonCodec {
         if (json == null || json.isBlank()) {
             throw new IllegalArgumentException("JSON payload is empty");
         }
-        Object root = new Parser(json).parseRoot();
+        String sanitized = json.charAt(0) == '\uFEFF' ? json.substring(1) : json;
+        if (sanitized.isBlank()) {
+            throw new IllegalArgumentException("JSON payload is empty");
+        }
+        Object root = new Parser(sanitized).parseRoot();
         List<?> rawMarkers;
         if (root instanceof Map<?, ?> obj) {
             Object format = obj.get("format");
