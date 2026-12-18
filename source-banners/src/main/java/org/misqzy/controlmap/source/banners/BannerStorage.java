@@ -21,7 +21,7 @@ import org.misqzy.controlmap.core.model.WorldRef;
  * Loads and atomically saves persistent banner and sign markers to {@code modules/banners/banners.yaml}
  * with {@code schema-version}, rolling {@code .bak} backups, and automatic corruption recovery.
  */
-public final class BannerStorage {
+public final class BannerStorage implements BannerMarkerStore {
     public static final int SCHEMA_VERSION = 1;
     private static final String FILE_NAME = "banners.yaml";
 

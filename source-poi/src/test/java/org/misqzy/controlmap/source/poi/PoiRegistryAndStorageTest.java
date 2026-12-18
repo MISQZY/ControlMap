@@ -12,7 +12,9 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.misqzy.controlmap.source.poi.config.PoiSettings;
 import org.misqzy.controlmap.source.poi.config.PoiStorage;
+import org.misqzy.controlmap.source.poi.config.SqlitePoiStorage;
 import org.misqzy.controlmap.source.poi.model.PoiIcon;
 import org.misqzy.controlmap.source.poi.model.PoiMarker;
 import org.misqzy.controlmap.source.poi.model.PoiRegistry;
@@ -92,5 +94,42 @@ class PoiRegistryAndStorageTest {
         PoiMarker next = freshRegistry.tryCreate(statueType, owner, "Alex", world, "world",
                 20, 64, 30, "Next", "default", true).orElseThrow();
         assertEquals("statue-2", next.id());
+    }
+
+    @Test
+    void persistsToSqliteAndAutoImportsExistingYaml() throws Exception {
+        assertTrue(SqlitePoiStorage.isDriverAvailable());
+        assertEquals("sqlite", PoiSettings.normalizeStorageBackend("SQLITE"));
+        assertEquals("yaml", PoiSettings.normalizeStorageBackend("unknown"));
+
+        UUID owner = UUID.randomUUID();
+        UUID world = UUID.randomUUID();
+        var marker1 = new PoiMarker(
+                "statue-1", "statue", owner, "Alex", world, "world",
+                12.5, 64.0, -30.25, "golden", "Hero Statue", "Built in 2026",
+                Map.of("ru", "Статуя героя", "de", "Heldenstatue"), 1_700_000_000_000L
+        );
+        var marker2 = new PoiMarker(
+                "landmark-1", "landmark", owner, "Alex", world, "world_nether",
+                0.0, 128.0, 0.0, "default", null, null, Map.of(), 1_700_000_001_000L
+        );
+
+        // Seed legacy pois.yaml first and verify SqlitePoiStorage auto-imports it on first load.
+        var yamlStorage = new PoiStorage(tempDir);
+        yamlStorage.save(List.of(marker1, marker2));
+
+        var sqlite = new SqlitePoiStorage(tempDir);
+        List<PoiMarker> imported = sqlite.load();
+        assertEquals(2, imported.size());
+        PoiMarker loaded1 = imported.stream().filter(m -> m.id().equals("statue-1")).findFirst().orElseThrow();
+        assertEquals("Hero Statue", loaded1.customName());
+        assertEquals("Built in 2026", loaded1.description());
+        assertEquals(Map.of("de", "Heldenstatue", "ru", "Статуя героя"), loaded1.locales());
+
+        // Subsequent save replaces dataset cleanly (marker2 removed).
+        sqlite.save(List.of(marker1));
+        List<PoiMarker> afterUpdate = sqlite.load();
+        assertEquals(1, afterUpdate.size());
+        assertEquals("statue-1", afterUpdate.getFirst().id());
     }
 }

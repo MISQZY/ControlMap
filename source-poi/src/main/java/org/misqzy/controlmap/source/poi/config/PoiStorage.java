@@ -24,7 +24,7 @@ import org.misqzy.controlmap.source.poi.model.PoiType;
  * Loads and atomically saves persistent POI markers to {@code modules/poi/pois.yaml}
  * with {@code schema-version}, rolling {@code .bak} backups, and automatic corruption recovery.
  */
-public final class PoiStorage {
+public final class PoiStorage implements PoiMarkerStore {
     public static final int SCHEMA_VERSION = 1;
     private static final String FILE_NAME = "pois.yaml";
 

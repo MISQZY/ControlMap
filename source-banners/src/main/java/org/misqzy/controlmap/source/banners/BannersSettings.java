@@ -21,6 +21,7 @@ import org.misqzy.controlmap.core.module.LocalizationBundle;
 
 public record BannersSettings(
         boolean toolbarButton,
+        String storageBackend,
         boolean bannersEnabled,
         boolean requireCustomBannerName,
         boolean signsEnabled,
@@ -53,6 +54,20 @@ public record BannersSettings(
         Map<String, String> colorLabels,
         Map<String, Map<String, String>> colorTranslations
 ) {
+    public BannersSettings {
+        storageBackend = normalizeStorageBackend(storageBackend);
+    }
+
+    public static String normalizeStorageBackend(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "yaml";
+        }
+        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "sqlite", "sqlite3", "db" -> "sqlite";
+            default -> "yaml";
+        };
+    }
+
     private static final String CONFIG_FILE = "config.yaml";
     private static final String DEFAULT_POPUP =
             "<strong>{name}</strong>{{#description}}<br>{description}{{/description}}<br>{kind}{{#color}} · {color}{{/color}}{{#owner}}<br>Owner: {owner}{{/owner}}";
@@ -88,6 +103,7 @@ public record BannersSettings(
                 .config();
 
         boolean toolbarButton = yaml.getBoolean("toolbar-button", true);
+        String storageBackend = normalizeStorageBackend(yaml.getString("storage", "yaml"));
         boolean bannersEnabled = yaml.getBoolean("banners.enabled", true);
         boolean requireCustomBannerName = yaml.getBoolean("banners.require-custom-name", true);
         boolean signsEnabled = yaml.getBoolean("signs.enabled", true);
@@ -139,7 +155,7 @@ public record BannersSettings(
                 "control-map/banners/sign.png");
 
         return new BannersSettings(
-                toolbarButton, bannersEnabled, requireCustomBannerName, signsEnabled,
+                toolbarButton, storageBackend, bannersEnabled, requireCustomBannerName, signsEnabled,
                 Set.copyOf(signTags), maxPerPlayer, Set.copyOf(ignoredWorlds),
                 layerName, layerTranslations, hidden, sorting, renderOrder,
                 markerLabel, labelTranslations, popup, popupTranslations, minDist, maxDist,

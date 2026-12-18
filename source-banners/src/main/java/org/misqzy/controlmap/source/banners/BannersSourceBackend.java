@@ -80,7 +80,7 @@ final class BannersSourceBackend implements Listener {
     private final AtomicBoolean dirty = new AtomicBoolean(true);
     private volatile @Nullable SourceContext context;
     private volatile @Nullable BannersSettings settings;
-    private volatile @Nullable BannerStorage storage;
+    private volatile @Nullable BannerMarkerStore storage;
     private volatile @Nullable AsyncFileWriter fileWriter;
     private volatile @Nullable BannersFrameRenderer renderer;
     private volatile boolean active;
@@ -93,10 +93,7 @@ final class BannersSourceBackend implements Listener {
                 context.ignoredWorlds(),
                 context.environment().backupManager(),
                 context.environment().logger());
-        BannerStorage store = new BannerStorage(
-                context.moduleDirectory(),
-                context.environment().backupManager(),
-                context.environment().logger());
+        BannerMarkerStore store = openStore(context, loaded);
         registry.clear();
         for (BannerMarker marker : store.load()) {
             registry.put(marker.id(), marker);
@@ -120,7 +117,11 @@ final class BannersSourceBackend implements Listener {
         if (writer != null) {
             writer.flushAndClose();
         }
+        BannerMarkerStore activeStore = storage;
         storage = null;
+        if (activeStore != null) {
+            activeStore.close();
+        }
         registry.clear();
         settings = null;
         renderer = null;
@@ -471,7 +472,7 @@ final class BannersSourceBackend implements Listener {
         if (!active) {
             return;
         }
-        BannerStorage store = storage;
+        BannerMarkerStore store = storage;
         AsyncFileWriter writer = fileWriter;
         if (store == null || writer == null) {
             return;
@@ -485,10 +486,27 @@ final class BannersSourceBackend implements Listener {
             } catch (IOException exception) {
                 var ctx = context;
                 if (ctx != null) {
-                    ctx.environment().logger().log(Level.WARNING, "Could not save banners.yaml", exception);
+                    ctx.environment().logger().log(Level.WARNING, "Could not save " + store.displayTarget(), exception);
                 }
             }
         });
+    }
+
+    private static BannerMarkerStore openStore(SourceContext context, BannersSettings loaded) {
+        if ("sqlite".equals(loaded.storageBackend())) {
+            if (SqliteBannerStorage.isDriverAvailable()) {
+                return new SqliteBannerStorage(
+                        context.moduleDirectory(),
+                        context.environment().backupManager(),
+                        context.environment().logger());
+            }
+            context.environment().logger().warning(
+                    "Banners storage is configured as 'sqlite', but org.sqlite.JDBC is not present on the server; falling back to banners.yaml.");
+        }
+        return new BannerStorage(
+                context.moduleDirectory(),
+                context.environment().backupManager(),
+                context.environment().logger());
     }
 
     private void persistAndNotify() {

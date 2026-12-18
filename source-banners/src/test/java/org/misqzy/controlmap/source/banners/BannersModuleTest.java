@@ -100,4 +100,33 @@ class BannersModuleTest {
         assertEquals(512, settings.bannerWidth());
         assertEquals(0, settings.bannerHeight());
     }
+
+    @Test
+    void persistsBannersToSqliteAndAutoImportsYaml() throws Exception {
+        assertTrue(SqliteBannerStorage.isDriverAvailable());
+        assertEquals("sqlite", BannersSettings.normalizeStorageBackend("sqlite"));
+        assertEquals("yaml", BannersSettings.normalizeStorageBackend("yaml"));
+
+        var world = new WorldRef(UUID.randomUUID(), "world");
+        UUID owner = UUID.randomUUID();
+        var banner = new BannerMarker(BannerMarker.blockId("world", 10, 64, -5),
+                BannerMarker.Kind.BANNER, world, 10, 64, -5, "Harbor", null, "blue", owner, "Alex");
+        var sign = new BannerMarker(BannerMarker.blockId("world", 20, 65, 12),
+                BannerMarker.Kind.SIGN, world, 20, 65, 12, "Market", "Open daily", null, owner, "Alex");
+
+        var yaml = new BannerStorage(tempDir, null);
+        yaml.save(List.of(banner, sign));
+
+        var sqlite = new SqliteBannerStorage(tempDir, null);
+        List<BannerMarker> imported = sqlite.load();
+        assertEquals(2, imported.size());
+        assertEquals("Open daily", imported.stream()
+                .filter(m -> m.kind() == BannerMarker.Kind.SIGN)
+                .findFirst().orElseThrow().description());
+
+        sqlite.save(List.of(banner));
+        List<BannerMarker> updated = sqlite.load();
+        assertEquals(1, updated.size());
+        assertEquals("blue", updated.getFirst().color());
+    }
 }

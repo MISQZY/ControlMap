@@ -28,8 +28,10 @@ import org.misqzy.controlmap.core.module.DebugInfo;
 import org.misqzy.controlmap.core.module.SourceContext;
 import org.misqzy.controlmap.core.module.SourceRenderResult;
 import org.misqzy.controlmap.core.util.AsyncFileWriter;
+import org.misqzy.controlmap.source.poi.config.PoiMarkerStore;
 import org.misqzy.controlmap.source.poi.config.PoiSettings;
 import org.misqzy.controlmap.source.poi.config.PoiStorage;
+import org.misqzy.controlmap.source.poi.config.SqlitePoiStorage;
 import org.misqzy.controlmap.source.poi.event.PoiCreateEvent;
 import org.misqzy.controlmap.source.poi.event.PoiDeleteEvent;
 import org.misqzy.controlmap.source.poi.event.PoiMoveEvent;
@@ -50,7 +52,7 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
 
     private volatile @Nullable SourceContext context;
     private volatile @Nullable PoiSettings settings;
-    private volatile @Nullable PoiStorage storage;
+    private volatile @Nullable PoiMarkerStore storage;
     private volatile @Nullable AsyncFileWriter fileWriter;
     private volatile @Nullable PoiFrameRenderer renderer;
     private volatile @Nullable PoiEconomyBridge economy;
@@ -66,10 +68,7 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
                 context.environment().backupManager(),
                 context.environment().logger());
         this.settings = loadedSettings;
-        PoiStorage store = new PoiStorage(
-                context.moduleDirectory(),
-                context.environment().backupManager(),
-                context.environment().logger());
+        PoiMarkerStore store = openStore(context, loadedSettings);
         this.storage = store;
         this.fileWriter = new AsyncFileWriter("POI", context.environment().logger());
         this.registry.load(store.load());
@@ -111,7 +110,11 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
                 poiCommand.setTabCompleter(null);
             }
         }
+        PoiMarkerStore activeStore = storage;
         storage = null;
+        if (activeStore != null) {
+            activeStore.close();
+        }
         settings = null;
         renderer = null;
         economy = null;
@@ -225,7 +228,7 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
         }
         dirty.set(true);
         SourceContext ctx = context;
-        PoiStorage store = storage;
+        PoiMarkerStore store = storage;
         AsyncFileWriter writer = fileWriter;
         if (ctx == null || store == null || writer == null) {
             return;
@@ -237,11 +240,28 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
                 try {
                     store.save(snapshot);
                 } catch (IOException exception) {
-                    env.logger().log(Level.WARNING, "Could not save POI markers to pois.yaml", exception);
+                    env.logger().log(Level.WARNING, "Could not save POI markers to " + store.displayTarget(), exception);
                 }
             }
         });
         env.requestRefresh();
+    }
+
+    private static PoiMarkerStore openStore(SourceContext context, PoiSettings loadedSettings) {
+        if ("sqlite".equals(loadedSettings.storageBackend())) {
+            if (SqlitePoiStorage.isDriverAvailable()) {
+                return new SqlitePoiStorage(
+                        context.moduleDirectory(),
+                        context.environment().backupManager(),
+                        context.environment().logger());
+            }
+            context.environment().logger().warning(
+                    "POI storage is configured as 'sqlite', but org.sqlite.JDBC is not present on the server; falling back to pois.yaml.");
+        }
+        return new PoiStorage(
+                context.moduleDirectory(),
+                context.environment().backupManager(),
+                context.environment().logger());
     }
 
     @Override

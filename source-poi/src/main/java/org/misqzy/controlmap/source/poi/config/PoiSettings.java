@@ -28,6 +28,7 @@ import org.misqzy.controlmap.source.poi.model.PoiType;
 
 public record PoiSettings(
         boolean toolbarButton,
+        String storageBackend,
         boolean dialogsEnabled,
         String dialogMode,
         int cooldownSeconds,
@@ -40,7 +41,25 @@ public record PoiSettings(
         Map<PoiCommandMessage, String> commandMessages
 ) {
     public PoiSettings {
+        storageBackend = normalizeStorageBackend(storageBackend);
         dialogMode = normalizeDialogMode(dialogMode);
+    }
+
+    public PoiSettings(
+            boolean toolbarButton,
+            boolean dialogsEnabled,
+            String dialogMode,
+            int cooldownSeconds,
+            int maxNameLength,
+            int maxDescriptionLength,
+            boolean respectProtections,
+            Set<String> ignoredWorlds,
+            Set<String> availableLocales,
+            Map<String, PoiType> types,
+            Map<PoiCommandMessage, String> commandMessages
+    ) {
+        this(toolbarButton, "yaml", dialogsEnabled, dialogMode, cooldownSeconds, maxNameLength,
+                maxDescriptionLength, respectProtections, ignoredWorlds, availableLocales, types, commandMessages);
     }
 
     public PoiSettings(
@@ -55,7 +74,7 @@ public record PoiSettings(
             Map<String, PoiType> types,
             Map<PoiCommandMessage, String> commandMessages
     ) {
-        this(toolbarButton, dialogsEnabled, dialogMode, cooldownSeconds, maxNameLength, maxDescriptionLength,
+        this(toolbarButton, "yaml", dialogsEnabled, dialogMode, cooldownSeconds, maxNameLength, maxDescriptionLength,
                 true, ignoredWorlds, availableLocales, types, commandMessages);
     }
 
@@ -70,7 +89,7 @@ public record PoiSettings(
             Map<String, PoiType> types,
             Map<PoiCommandMessage, String> commandMessages
     ) {
-        this(toolbarButton, dialogsEnabled, "auto", cooldownSeconds, maxNameLength, maxDescriptionLength,
+        this(toolbarButton, "yaml", dialogsEnabled, "auto", cooldownSeconds, maxNameLength, maxDescriptionLength,
                 true, ignoredWorlds, availableLocales, types, commandMessages);
     }
 
@@ -83,8 +102,18 @@ public record PoiSettings(
             Map<String, PoiType> types,
             Map<PoiCommandMessage, String> commandMessages
     ) {
-        this(toolbarButton, true, "auto", cooldownSeconds, maxNameLength, 160,
+        this(toolbarButton, "yaml", true, "auto", cooldownSeconds, maxNameLength, 160,
                 true, ignoredWorlds, availableLocales, types, commandMessages);
+    }
+
+    public static String normalizeStorageBackend(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "yaml";
+        }
+        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "sqlite", "sqlite3", "db" -> "sqlite";
+            default -> "yaml";
+        };
     }
 
     public boolean effectiveDialogsEnabled() {
@@ -150,6 +179,7 @@ public record PoiSettings(
                 .config();
 
         boolean toolbarButton = general.getBoolean("toolbar-button", true);
+        String storageBackend = normalizeStorageBackend(general.getString("storage", "yaml"));
         boolean dialogsEnabled = general.getBoolean("dialogs.enabled", true);
         String dialogMode = normalizeDialogMode(general.getString("dialogs.mode", "auto"));
         int cooldownSeconds = Math.max(0, general.getInt("cooldown-seconds", 0));
@@ -172,6 +202,7 @@ public record PoiSettings(
 
         return new PoiSettings(
                 toolbarButton,
+                storageBackend,
                 dialogsEnabled,
                 dialogMode,
                 cooldownSeconds,

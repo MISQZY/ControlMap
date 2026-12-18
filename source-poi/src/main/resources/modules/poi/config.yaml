@@ -3,6 +3,9 @@ config-version: 1
 
 # Enable the quick hide/restore toolbar button in BlueMap when POI layers are active.
 toolbar-button: true
+# Marker persistence backend: yaml (default, human-editable) or sqlite (recommended for large marker counts).
+# Switching to sqlite automatically imports existing markers from pois.yaml on first load.
+storage: yaml
 # Use Minecraft 1.21.6+ native Dialog UI for /poi (automatically falls back to text commands when unavailable).
 dialogs:
   enabled: true
