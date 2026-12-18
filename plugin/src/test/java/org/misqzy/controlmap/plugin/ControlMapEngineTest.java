@@ -101,6 +101,68 @@ class ControlMapEngineTest {
     }
 
     @Test
+    void recoversFromRunAsyncFailureWithoutDeadlockAndIsolatesIsReadyThrow() {
+        var world = new WorldRef(UUID.randomUUID(), "world");
+        var layer = new LayerDescriptor("poi.statue", "poi", "poi", "Statues", false, 50, 100, Map.of());
+        var icon = new IconSpec("poi-statue-default", "control-map/poi/statue.png", 16, 32);
+        var source = new StubSource("poi", layer, world, "statue-1", icon);
+        var healthyMap = new StubMap("healthy", false);
+
+        var throwOnReady = new AtomicInteger();
+        MapPlatformModule flakyReadyMap = new MapPlatformModule() {
+            @Override public String id() { return "flaky"; }
+            @Override public String displayName() { return "FlakyMap"; }
+            @Override public boolean isAvailable(ModuleEnvironment env) { return true; }
+            @Override public void enable(MapPlatformContext ctx, FrameMetadata meta) {}
+            @Override public void updateMetadata(FrameMetadata meta) {}
+            @Override public void disable() {}
+            @Override public long readinessGeneration() { return 0; }
+            @Override public boolean isReady() {
+                if (throwOnReady.incrementAndGet() >= 2) {
+                    throw new IllegalStateException("isReady boom");
+                }
+                return true;
+            }
+            @Override public void publish(RenderFrame frame) {}
+        };
+
+        var failFirstAsync = new AtomicInteger(1);
+        var tickRef = new AtomicReference<Runnable>();
+        var scheduler = new PluginScheduler() {
+            @Override public ScheduledTask runGlobal(Runnable task) { task.run(); return () -> {}; }
+            @Override public ScheduledTask runGlobalTimer(Runnable task, long delay, long period) { tickRef.set(task); return () -> {}; }
+            @Override public ScheduledTask runAsync(Runnable task) {
+                if (failFirstAsync.getAndDecrement() > 0) {
+                    throw new IllegalStateException("transient scheduler failure");
+                }
+                task.run();
+                return () -> {};
+            }
+        };
+
+        var metadata = new FrameMetadata(List.of(layer), Map.of(icon.key(), icon), Map.of(), Map.of(), false);
+        var engine = new ControlMapEngine(
+                Logger.getLogger("ControlMapEngineTest"),
+                scheduler,
+                List.of(source),
+                List.of(flakyReadyMap, healthyMap),
+                metadata,
+                new ControlMapEngine.EngineSettings(1, 1200, 512, 2)
+        );
+        engine.start();
+
+        // Tick 1: scheduler.runAsync throws -> engine must NOT deadlock on processing=true.
+        tickRef.get().run();
+        assertTrue(healthyMap.published.isEmpty());
+        assertNotNull(engine.lastError());
+
+        // Tick 2: engine recovers, flakyReadyMap.isReady() throws during publish, healthyMap still publishes!
+        tickRef.get().run();
+        assertEquals(1, healthyMap.published.size());
+        engine.stop();
+    }
+
+    @Test
     void recapturesMapDataWhenMapBecomesReadyAfterBackgroundOnlyCaptureAndPreservesMidCaptureSignals() {
         var world = new WorldRef(UUID.randomUUID(), "world");
         var layer = new LayerDescriptor("towny.towns", "towny", "basic", "Towns", false, 10, 10, Map.of());

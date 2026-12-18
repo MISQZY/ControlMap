@@ -57,12 +57,12 @@ final class ControlMapEngine {
     private int ticksUntilFull;
     private long captureNanos;
     private int captureTicks;
-    private boolean processing;
+    private volatile boolean processing;
     private boolean pendingMapStateChange;
     private boolean forceNextPublish;
     private boolean hasMapFrameData;
     private @Nullable String captureError;
-    private @Nullable ScheduledTask pendingTask;
+    private volatile @Nullable ScheduledTask pendingTask;
     private volatile @Nullable RenderFrame lastFrame;
 
     @Getter
@@ -94,13 +94,15 @@ final class ControlMapEngine {
 
     void stop() {
         stopped.set(true);
-        if (timer != null) {
-            timer.cancel();
+        ScheduledTask activeTimer = timer;
+        if (activeTimer != null) {
+            activeTimer.cancel();
             timer = null;
         }
         processing = false;
-        if (pendingTask != null) {
-            pendingTask.cancel();
+        ScheduledTask activePending = pendingTask;
+        if (activePending != null) {
+            activePending.cancel();
             pendingTask = null;
         }
         // Wait for any already-running async batch/publish to exit before modules are disabled.
@@ -189,7 +191,7 @@ final class ControlMapEngine {
                                     || (forceRepublish && (!hasMapFrameData || lastFrame == null));
                             CaptureSession session = source.beginCapture(includeMap, sourceFull);
                             if (session != null) {
-                                captureQueue.add(new PendingCapture(source, session, includeMap));
+                                captureQueue.add(new PendingCapture(source, session, includeMap, -1));
                             }
                         } catch (RuntimeException | LinkageError exception) {
                             sourceError = source.displayName() + ": " + describeError(exception);
@@ -245,6 +247,11 @@ final class ControlMapEngine {
                 int remaining = entriesPerTick;
                 while (!captureQueue.isEmpty() && remaining > 0) {
                     PendingCapture current = captureQueue.peek();
+                    if (current.startedTick() < 0) {
+                        current = new PendingCapture(current.source(), current.session(), current.includeMap(), captureTicks);
+                        captureQueue.poll();
+                        ((ArrayDeque<PendingCapture>) captureQueue).addFirst(current);
+                    }
                     try {
                         boolean done = current.session().advance(remaining, deadline);
                         if (done) {
@@ -252,7 +259,10 @@ final class ControlMapEngine {
                             CapturedData finished = current.session().finish();
                             completedCaptures.add(new CompletedCapture(
                                     current.source(), finished, current.includeMap()));
-                            remaining -= Math.max(1, finished.scannedEntities());
+                            int cost = current.startedTick() == captureTicks
+                                    ? Math.max(1, finished.scannedEntities())
+                                    : 1;
+                            remaining -= cost;
                         } else {
                             break;
                         }
@@ -280,7 +290,6 @@ final class ControlMapEngine {
                     forceNextPublish = false;
                     String priorCaptureError = captureError;
                     captureError = null;
-                    boolean capturedMapData = batch.stream().anyMatch(CompletedCapture::includeMap);
                     processing = true;
                     pendingTask = scheduler.runAsync(() -> {
                         BatchOutcome outcome = null;
@@ -300,14 +309,17 @@ final class ControlMapEngine {
                             Throwable finalFailure = failure;
                             String combinedError = finalOutcome != null && finalOutcome.error() != null
                                     ? finalOutcome.error() : priorCaptureError;
+                            boolean markHasMapFrame = finalOutcome != null && finalOutcome.anyMapSourceSucceeded();
                             runGlobalSafely(() -> finishProcess(
                                     finalOutcome == null ? null : finalOutcome.metrics(),
-                                    finalFailure, combinedError, capturedMapData));
+                                    finalFailure, combinedError, markHasMapFrame));
                         }
                     });
                 }
             }
         } catch (RuntimeException | LinkageError exception) {
+            processing = false;
+            pendingTask = null;
             captureQueue.clear();
             completedCaptures.clear();
             lastError = describeError(exception);
@@ -363,19 +375,29 @@ final class ControlMapEngine {
         int scannedEntities = 0;
         String error = null;
         boolean anyChanged = forcePublish || lastFrame == null;
+        boolean anyMapSourceSucceeded = false;
         for (CompletedCapture item : batch) {
             if (stopped.get()) {
                 return new BatchOutcome(new Metrics(anyFull, scannedEntities, 0, 0, ticks,
-                        captureElapsed, 0, 0, System.nanoTime()), error);
+                        captureElapsed, 0, 0, System.nanoTime()), error, anyMapSourceSucceeded);
             }
             anyFull |= item.captured().full();
             scannedEntities += item.captured().scannedEntities();
             try {
                 SourceRenderResult result = item.source().processCapture(item.captured());
-                if (item.includeMap() || !latestSourceResults.containsKey(item.source())) {
+                if (item.includeMap()) {
+                    anyMapSourceSucceeded = true;
                     SourceRenderResult prev = latestSourceResults.put(item.source(), result);
                     if (!result.equals(prev)) {
                         anyChanged = true;
+                    }
+                } else {
+                    SourceRenderResult prev = latestSourceResults.get(item.source());
+                    if (prev == null) {
+                        latestSourceResults.put(item.source(), result);
+                    } else {
+                        latestSourceResults.put(item.source(),
+                                new SourceRenderResult(prev.worlds(), result.totalEntities(), result.totalClaims()));
                     }
                 }
             } catch (RuntimeException | LinkageError exception) {
@@ -427,7 +449,7 @@ final class ControlMapEngine {
         long publishedAt = System.nanoTime();
         Metrics metrics = new Metrics(anyFull, scannedEntities, totalEntities, totalClaims, ticks,
                 captureElapsed, processedAt - start, publishedAt - processedAt, publishedAt);
-        return new BatchOutcome(metrics, error);
+        return new BatchOutcome(metrics, error, anyMapSourceSucceeded);
     }
 
     private @Nullable String publishOnly(RenderFrame frame) {
@@ -440,10 +462,10 @@ final class ControlMapEngine {
             if (stopped.get()) {
                 break;
             }
-            if (!map.isReady()) {
-                continue;
-            }
             try {
+                if (!map.isReady()) {
+                    continue;
+                }
                 map.publish(frame);
             } catch (RuntimeException | LinkageError exception) {
                 publishError = map.displayName() + ": " + describeError(exception);
@@ -462,11 +484,12 @@ final class ControlMapEngine {
 
     private record MapReadinessState(boolean ready, long generation) {}
 
-    private record PendingCapture(TerritorySourceModule source, CaptureSession session, boolean includeMap) {}
+    private record PendingCapture(TerritorySourceModule source, CaptureSession session,
+                                  boolean includeMap, int startedTick) {}
 
     private record CompletedCapture(TerritorySourceModule source, CapturedData captured, boolean includeMap) {}
 
-    private record BatchOutcome(Metrics metrics, @Nullable String error) {}
+    private record BatchOutcome(Metrics metrics, @Nullable String error, boolean anyMapSourceSucceeded) {}
 
     record Metrics(boolean full, int scannedEntities, int totalEntities, long totalClaims,
                    int captureTicks, long captureNanos, long processNanos, long publishNanos, long completedAt) {}

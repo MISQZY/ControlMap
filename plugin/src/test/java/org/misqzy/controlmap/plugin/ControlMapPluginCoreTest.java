@@ -81,6 +81,10 @@ class ControlMapPluginCoreTest {
         assertEquals("ControlMap reloaded", ChatText.plain("<fcolor:2>ControlMap<fcolor:1> reloaded"));
         assertTrue(ChatText.withPulsePalette("Reloading ControlMap").contains("<fcolor:2>ControlMap<fcolor:1>"));
         assertEquals("<fcolor:1>Keep <fcolor:2>existing", ChatText.withPulsePalette("<fcolor:1>Keep <fcolor:2>existing"));
+        // Escaped user-supplied <fcolor:N> stays intact in plain output and still receives palette wrapping.
+        assertEquals("Target <fcolor:3>foo", ChatText.plain("Target \\<fcolor:3>foo"));
+        assertTrue(ChatText.withPulsePalette("Target \\<fcolor:3>foo").startsWith("<fcolor:1>"));
+        assertTrue(ChatText.withPulsePalette("Use /cm backup").contains("<fcolor:2>/cm backup<fcolor:1>"));
     }
 
     @Test

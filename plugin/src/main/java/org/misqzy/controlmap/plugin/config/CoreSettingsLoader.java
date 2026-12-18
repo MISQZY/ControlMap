@@ -1,7 +1,6 @@
 package org.misqzy.controlmap.plugin.config;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -47,9 +46,6 @@ final class CoreSettingsLoader {
 
         boolean backupsEnabled = CoreYamlReader.bool(general, "backups.enabled");
         int maxBackups = CoreYamlReader.integer(general, "backups.max-count", 0);
-        if (backupManager != null) {
-            backupManager.configure(backupsEnabled, maxBackups);
-        }
 
         var integrations = ManagedYamlConfig.builder(
                         directory.resolve(INTEGRATIONS_FILE), CoreSettingsLoader.class, INTEGRATIONS_FILE)
@@ -72,10 +68,9 @@ final class CoreSettingsLoader {
         boolean pulseDispatch = CoreYamlReader.bool(integrations, "flectonepulse.message-dispatch");
 
         String locale = parseLocale(general);
-        var activeMessages = loadActiveMessages(directory, locale, backupManager, logger);
-        var allLocales = loadAllLocales(directory);
-        var localization = new YamlLocalizationBundle(locale, activeMessages, allLocales);
-        var commandMessages = CommandMessage.load(activeMessages);
+        var loadedLocales = loadLocalization(directory, locale, backupManager, logger);
+        var localization = new YamlLocalizationBundle(locale, loadedLocales.active(), loadedLocales.all());
+        var commandMessages = CommandMessage.load(loadedLocales.active());
 
         return new CoreSettings(refreshTicks, fullRescanTicks, entriesPerTick, budgetMillis, locale,
                 ignoredWorlds, enabledSources, enabledMaps, pulseEnabled && pulseDispatch,
@@ -94,9 +89,11 @@ final class CoreSettingsLoader {
         return locale;
     }
 
-    private static YamlConfiguration loadActiveMessages(Path directory, String locale,
-                                                        @Nullable BackupManager backupManager,
-                                                        @Nullable Logger logger)
+    private record LoadedLocalization(YamlConfiguration active, Map<String, YamlConfiguration> all) {}
+
+    private static LoadedLocalization loadLocalization(Path directory, String locale,
+                                                       @Nullable BackupManager backupManager,
+                                                       @Nullable Logger logger)
             throws IOException, InvalidConfigurationException {
         Path localizationDir = Files.createDirectories(directory.resolve("localization"));
         var english = ManagedYamlConfig.builder(
@@ -121,53 +118,57 @@ final class CoreSettingsLoader {
                 .logger(logger)
                 .load()
                 .config();
+        if (russian.getDefaults() != null) {
+            russian.getDefaults().setDefaults(english);
+        } else {
+            russian.setDefaults(english);
+        }
 
-        if (locale.equals("en")) {
-            return english;
-        }
-        if (locale.equals("ru")) {
-            var russianWithEnFallback = new YamlConfiguration();
-            russianWithEnFallback.load(localizationDir.resolve("messages_ru.yaml").toFile());
-            var russianDefaults = bundled("localization/messages_ru.yaml");
-            russianDefaults.setDefaults(english);
-            russianWithEnFallback.setDefaults(russianDefaults);
-            return russianWithEnFallback;
-        }
-        var messages = new YamlConfiguration();
-        messages.load(localizationDir.resolve("messages_" + locale + ".yaml").toFile());
-        messages.setDefaults(english);
-        return messages;
-    }
-
-    private static Map<String, YamlConfiguration> loadAllLocales(Path directory)
-            throws IOException, InvalidConfigurationException {
-        Map<String, YamlConfiguration> locales = new HashMap<>();
-        for (String code : List.of("en", "ru")) {
-            locales.put(code, bundled("localization/messages_" + code + ".yaml"));
-        }
-        Path localizationDir = directory.resolve("localization");
+        Map<String, YamlConfiguration> allLocales = new HashMap<>();
+        allLocales.put("en", english);
+        allLocales.put("ru", russian);
         if (Files.isDirectory(localizationDir)) {
             try (var files = Files.list(localizationDir)) {
                 for (Path file : files.filter(Files::isRegularFile).toList()) {
                     var match = LOCALE_FILE.matcher(file.getFileName().toString());
                     if (match.matches()) {
                         String code = match.group(1);
+                        if (code.equals("en") || code.equals("ru")) {
+                            continue;
+                        }
                         try {
                             var loaded = new YamlConfiguration();
                             loaded.load(file.toFile());
-                            YamlConfiguration bundledDefault = locales.get(code);
-                            if (bundledDefault != null) {
-                                loaded.setDefaults(bundledDefault);
-                            }
-                            locales.put(code, loaded);
+                            allLocales.put(code, loaded);
                         } catch (IOException | InvalidConfigurationException ignored) {
-                            // Keep bundled default (if any) when an unused extra locale file is malformed.
+                            // Ignore malformed unused extra locale files.
                         }
                     }
                 }
             }
         }
-        return Map.copyOf(locales);
+
+        YamlConfiguration active;
+        if (locale.equals("en")) {
+            active = english;
+        } else if (locale.equals("ru")) {
+            active = russian;
+        } else {
+            Path customFile = localizationDir.resolve("messages_" + locale + ".yaml");
+            var messages = new YamlConfiguration();
+            try {
+                messages.load(customFile.toFile());
+            } catch (InvalidConfigurationException exception) {
+                if (backupManager != null) {
+                    backupManager.quarantineCorrupted(customFile, logger);
+                }
+                throw exception;
+            }
+            messages.setDefaults(english);
+            allLocales.put(locale, messages);
+            active = messages;
+        }
+        return new LoadedLocalization(active, Map.copyOf(allLocales));
     }
 
     private static Map<String, Boolean> readModuleToggles(ConfigurationSection config, String path) {
@@ -208,12 +209,5 @@ final class CoreSettingsLoader {
             result.add(text.strip().toLowerCase(Locale.ROOT));
         }
         return Set.copyOf(result);
-    }
-
-    private static YamlConfiguration bundled(String name) throws IOException, InvalidConfigurationException {
-        byte[] bytes = ManagedYamlConfig.readBundledBytes(CoreSettingsLoader.class, name);
-        var config = new YamlConfiguration();
-        config.loadFromString(new String(bytes, StandardCharsets.UTF_8));
-        return config;
     }
 }

@@ -140,10 +140,12 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
                     .filter(sub -> sub.startsWith(prefix))
                     .toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("debug") && sender.hasPermission(DEBUG_PERMISSION)) {
-            String prefix = args[1].toLowerCase(Locale.ROOT);
+        if (args.length >= 2 && args[0].equalsIgnoreCase("debug") && sender.hasPermission(DEBUG_PERMISSION)) {
+            String joined = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).toLowerCase(Locale.ROOT);
+            int prefixLen = args.length == 2 ? 0 : joined.length() - args[args.length - 1].length();
             return context.debugCompletions().stream()
-                    .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                    .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(joined))
+                    .map(name -> prefixLen > 0 && name.length() > prefixLen ? name.substring(prefixLen) : name)
                     .distinct()
                     .sorted()
                     .toList();
@@ -184,8 +186,8 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
         List<String> sources = context.activeSourceNames();
         List<String> maps = context.activeMapNames();
         String message = settings.commandMessages().get(CommandMessage.MODULES)
-                .replace("{sources}", sources.isEmpty() ? none : String.join(", ", sources))
-                .replace("{maps}", maps.isEmpty() ? none : String.join(", ", maps));
+                .replace("{sources}", sources.isEmpty() ? none : escapeTags(String.join(", ", sources)))
+                .replace("{maps}", maps.isEmpty() ? none : escapeTags(String.join(", ", maps)));
         context.send(sender, message);
     }
 
@@ -209,26 +211,27 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
     }
 
     private void sendBackupList(CommandSender sender) {
-        var settings = context.settings();
-        List<BackupManager.BackupSummary> backups = context.listBackups();
-        if (backups.isEmpty()) {
-            context.send(sender, CommandMessage.BACKUP_LIST_EMPTY);
-            return;
-        }
-        context.send(sender, settings.commandMessages().get(CommandMessage.BACKUP_LIST_HEADER)
-                .replace("{count}", Integer.toString(backups.size())));
-        int limit = Math.min(10, backups.size());
-        for (int i = 0; i < limit; i++) {
-            BackupManager.BackupSummary summary = backups.get(i);
-            String entry = settings.commandMessages().get(CommandMessage.BACKUP_LIST_ENTRY)
-                    .replace("{name}", escapeTags(summary.name()))
-                    .replace("{files}", Integer.toString(summary.fileCount()))
-                    .replace("{size}", ControlMapPlugin.formatBytes(summary.totalBytes()));
-            context.send(sender, entry);
-        }
+        context.listBackupsAsync(backups -> {
+            var settings = context.settings();
+            if (backups.isEmpty()) {
+                context.send(sender, CommandMessage.BACKUP_LIST_EMPTY);
+                return;
+            }
+            context.send(sender, settings.commandMessages().get(CommandMessage.BACKUP_LIST_HEADER)
+                    .replace("{count}", Integer.toString(backups.size())));
+            int limit = Math.min(10, backups.size());
+            for (int i = 0; i < limit; i++) {
+                BackupManager.BackupSummary summary = backups.get(i);
+                String entry = settings.commandMessages().get(CommandMessage.BACKUP_LIST_ENTRY)
+                        .replace("{name}", escapeTags(summary.name()))
+                        .replace("{files}", Integer.toString(summary.fileCount()))
+                        .replace("{size}", ControlMapPlugin.formatBytes(summary.totalBytes()));
+                context.send(sender, entry);
+            }
+        });
     }
 
-    private static String escapeTags(String text) {
+    static String escapeTags(String text) {
         return text.replace("<", "\\<");
     }
 
@@ -267,6 +270,10 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
 
         default List<BackupManager.BackupSummary> listBackups() {
             return List.of();
+        }
+
+        default void listBackupsAsync(java.util.function.Consumer<List<BackupManager.BackupSummary>> callback) {
+            callback.accept(listBackups());
         }
     }
 
@@ -346,6 +353,11 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
         @Override
         public List<BackupManager.BackupSummary> listBackups() {
             return plugin.listBackups();
+        }
+
+        @Override
+        public void listBackupsAsync(java.util.function.Consumer<List<BackupManager.BackupSummary>> callback) {
+            plugin.listBackupsAsync(callback);
         }
     }
 }

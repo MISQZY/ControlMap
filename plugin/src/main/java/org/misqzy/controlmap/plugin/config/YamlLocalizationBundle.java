@@ -54,13 +54,13 @@ public final class YamlLocalizationBundle implements LocalizationBundle {
 
     @Override
     public Map<String, String> translations(String key) {
-        Map<String, String> result = new TreeMap<>();
+        TreeMap<String, String> result = new TreeMap<>();
         allLocales.forEach((locale, config) -> {
             if (config.get(key) instanceof String value && !value.isBlank()) {
                 result.put(locale, value);
             }
         });
-        return Collections.unmodifiableSortedMap(new TreeMap<>(result));
+        return Collections.unmodifiableSortedMap(result);
     }
 
     @Override

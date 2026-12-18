@@ -78,37 +78,42 @@ public final class ControlMapPlugin extends JavaPlugin {
 
         try {
             settings = CoreSettings.load(getDataFolder().toPath(), backupManager, getLogger());
+            backupManager.configure(settings.backupsEnabled(), settings.maxBackups());
         } catch (IOException | InvalidConfigurationException | IllegalArgumentException exception) {
             getLogger().log(Level.SEVERE, "Could not load ControlMap configuration", exception);
             return;
         }
 
         // Allow sources that require early onLoad hooks (e.g. WorldGuard custom flag registration) to initialize.
-        for (TerritorySourceModule source : registry.createSources()) {
-            if (!settings.isSourceEnabled(source.id())) {
+        for (var entry : registry.sourceFactories().entrySet()) {
+            String sourceId = entry.getKey();
+            if (!settings.isSourceEnabled(sourceId)) {
                 continue;
             }
             try {
+                TerritorySourceModule source = entry.getValue().get();
                 source.onLoad(environment);
             } catch (LinkageError ignored) {
                 // Target source plugin is not installed on this server.
             } catch (RuntimeException exception) {
-                getLogger().log(Level.WARNING, "Could not preload source module " + source.displayName(), exception);
+                getLogger().log(Level.WARNING, "Could not preload source module " + sourceId, exception);
             }
         }
 
         // Allow map platforms that require early onLoad hooks (e.g. BlueMap web asset registration) to initialize.
-        for (MapPlatformModule map : registry.createMapPlatforms()) {
-            if (!settings.isMapEnabled(map.id())) {
+        for (var entry : registry.mapPlatformFactories().entrySet()) {
+            String mapId = entry.getKey();
+            if (!settings.isMapEnabled(mapId)) {
                 continue;
             }
             try {
+                MapPlatformModule map = entry.getValue().get();
                 map.onLoad(createMapContext(map.id()));
                 preloadedMaps.put(map.id(), map);
             } catch (LinkageError ignored) {
                 // Target map plugin is not installed on this server.
             } catch (RuntimeException exception) {
-                getLogger().log(Level.WARNING, "Could not preload map module " + map.displayName(), exception);
+                getLogger().log(Level.WARNING, "Could not preload map module " + mapId, exception);
             }
         }
     }
@@ -223,34 +228,49 @@ public final class ControlMapPlugin extends JavaPlugin {
     }
 
     private void completeReload(CommandSender sender, @Nullable CoreSettings updated, @Nullable Throwable failure) {
-        if (!reloading.compareAndSet(true, false) || !isEnabled()) {
+        if (!reloading.get() || !isEnabled()) {
             return;
         }
         reloadTask = null;
         CommandMessage result = CommandMessage.RELOAD_FAILED;
-        if (failure != null) {
-            getLogger().log(Level.WARNING, "Could not reload ControlMap configuration", failure);
-            if (pendingRegistryRefresh.getAndSet(false)) {
-                onRegistryChanged();
-            }
-        } else {
-            pendingRegistryRefresh.set(false);
-            CoreSettings previous = settings;
-            try {
-                stopRuntime();
-                settings = updated;
-                startRuntime(true);
-                result = CommandMessage.RELOAD_SUCCESS;
-            } catch (RuntimeException exception) {
-                getLogger().log(Level.WARNING, "Could not apply reloaded ControlMap configuration", exception);
-                stopRuntime();
-                settings = previous;
+        boolean triggerPendingRegistry = false;
+        try {
+            if (failure != null || updated == null) {
+                getLogger().log(Level.WARNING, "Could not reload ControlMap configuration", failure);
+                triggerPendingRegistry = pendingRegistryRefresh.getAndSet(false);
+            } else {
+                pendingRegistryRefresh.set(false);
+                CoreSettings previous = settings;
+                BackupManager manager = backupManager;
+                boolean prevBackupsEnabled = manager != null && manager.enabled();
+                int prevMaxBackups = manager != null ? manager.maxBackups() : BackupManager.DEFAULT_MAX_BACKUPS;
                 try {
-                    startRuntime(false);
-                } catch (RuntimeException rollbackException) {
-                    getLogger().log(Level.SEVERE, "Could not restore previous ControlMap configuration", rollbackException);
+                    stopRuntime();
+                    settings = updated;
+                    if (manager != null) {
+                        manager.configure(updated.backupsEnabled(), updated.maxBackups());
+                    }
+                    startRuntime(true);
+                    result = CommandMessage.RELOAD_SUCCESS;
+                } catch (RuntimeException exception) {
+                    getLogger().log(Level.WARNING, "Could not apply reloaded ControlMap configuration", exception);
+                    stopRuntime();
+                    settings = previous;
+                    if (manager != null) {
+                        manager.configure(prevBackupsEnabled, prevMaxBackups);
+                    }
+                    try {
+                        startRuntime(false);
+                    } catch (RuntimeException rollbackException) {
+                        getLogger().log(Level.SEVERE, "Could not restore previous ControlMap configuration", rollbackException);
+                    }
                 }
             }
+        } finally {
+            reloading.set(false);
+        }
+        if (triggerPendingRegistry) {
+            onRegistryChanged();
         }
         if (sender instanceof RemoteConsoleCommandSender) {
             getLogger().info(ChatText.plain(Objects.requireNonNull(settings).commandMessages().get(result)));
@@ -299,7 +319,7 @@ public final class ControlMapPlugin extends JavaPlugin {
                             String msg = current.commandMessages().get(CommandMessage.BACKUP_SUCCESS)
                                     .replace("{files}", Integer.toString(finalSummary.fileCount()))
                                     .replace("{size}", formatBytes(finalSummary.totalBytes()))
-                                    .replace("{path}", manager.relativeDisplay(finalSummary.directory()));
+                                    .replace("{path}", ControlMapCommand.escapeTags(manager.relativeDisplay(finalSummary.directory())));
                             sendCommandOutput(sender, msg);
                         }
                     });
@@ -315,6 +335,39 @@ public final class ControlMapPlugin extends JavaPlugin {
     List<BackupManager.BackupSummary> listBackups() {
         BackupManager manager = backupManager;
         return manager == null ? List.of() : manager.listBackups();
+    }
+
+    void listBackupsAsync(java.util.function.Consumer<List<BackupManager.BackupSummary>> callback) {
+        BackupManager manager = backupManager;
+        PluginScheduler activeScheduler = scheduler;
+        if (manager == null) {
+            callback.accept(List.of());
+            return;
+        }
+        if (activeScheduler == null) {
+            callback.accept(manager.listBackups());
+            return;
+        }
+        try {
+            activeScheduler.runAsync(() -> {
+                List<BackupManager.BackupSummary> backups = manager.listBackups();
+                if (!isEnabled()) {
+                    return;
+                }
+                try {
+                    activeScheduler.runGlobal(() -> {
+                        if (isEnabled()) {
+                            callback.accept(backups);
+                        }
+                    });
+                } catch (RuntimeException exception) {
+                    getLogger().log(Level.FINE, "Could not deliver backup list on global thread", exception);
+                }
+            });
+        } catch (RuntimeException exception) {
+            getLogger().log(Level.FINE, "Could not schedule async backup list", exception);
+            callback.accept(manager.listBackups());
+        }
     }
 
     private void sendCommandOutput(CommandSender sender, String message) {
@@ -371,7 +424,8 @@ public final class ControlMapPlugin extends JavaPlugin {
         if (active != null) {
             try {
                 active.runAsync(task);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException exception) {
+                getLogger().log(Level.FINE, "Could not schedule async task", exception);
             }
         } else {
             task.run();
@@ -386,7 +440,8 @@ public final class ControlMapPlugin extends JavaPlugin {
         if (active != null) {
             try {
                 active.runGlobal(task);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException exception) {
+                getLogger().log(Level.FINE, "Could not schedule global task", exception);
             }
         } else {
             task.run();
@@ -401,7 +456,8 @@ public final class ControlMapPlugin extends JavaPlugin {
         if (active != null) {
             try {
                 active.runAtLocation(world, chunkX, chunkZ, task);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException exception) {
+                getLogger().log(Level.FINE, "Could not schedule location task", exception);
             }
         } else {
             task.run();
@@ -427,22 +483,39 @@ public final class ControlMapPlugin extends JavaPlugin {
     }
 
     List<String> activeMapNames() {
-        return activeMaps.stream()
-                .map(map -> map.displayName() + (map.isReady() ? "" : " (waiting)"))
-                .toList();
+        List<String> names = new ArrayList<>(activeMaps.size());
+        for (MapPlatformModule map : activeMaps) {
+            try {
+                names.add(map.displayName() + (map.isReady() ? "" : " (waiting)"));
+            } catch (RuntimeException | LinkageError exception) {
+                getLogger().log(Level.FINE, "Could not query readiness of " + map.displayName(), exception);
+                names.add(map.displayName() + " (error)");
+            }
+        }
+        return List.copyOf(names);
     }
 
     List<String> debugCompletions() {
-        return activeSources.stream()
-                .flatMap(source -> source.debugCompletions().stream())
-                .toList();
+        List<String> results = new ArrayList<>();
+        for (TerritorySourceModule source : activeSources) {
+            try {
+                results.addAll(source.debugCompletions());
+            } catch (RuntimeException | LinkageError exception) {
+                getLogger().log(Level.FINE, "Could not collect debug completions from " + source.displayName(), exception);
+            }
+        }
+        return List.copyOf(results);
     }
 
     Optional<DebugInfo> inspectDebug(String query) {
         for (TerritorySourceModule source : activeSources) {
-            Optional<DebugInfo> info = source.inspectDebug(query);
-            if (info.isPresent()) {
-                return info;
+            try {
+                Optional<DebugInfo> info = source.inspectDebug(query);
+                if (info.isPresent()) {
+                    return info;
+                }
+            } catch (RuntimeException | LinkageError exception) {
+                getLogger().log(Level.WARNING, "Could not inspect debug target via " + source.displayName(), exception);
             }
         }
         return Optional.empty();
@@ -454,8 +527,16 @@ public final class ControlMapPlugin extends JavaPlugin {
         Path modulesRoot = getDataFolder().toPath().resolve("modules");
 
         // 1. Enable all available & enabled territory source modules.
-        for (TerritorySourceModule source : registry.createSources()) {
-            if (!current.isSourceEnabled(source.id())) {
+        for (var entry : registry.sourceFactories().entrySet()) {
+            String sourceId = entry.getKey();
+            if (!current.isSourceEnabled(sourceId)) {
+                continue;
+            }
+            TerritorySourceModule source;
+            try {
+                source = entry.getValue().get();
+            } catch (RuntimeException | LinkageError exception) {
+                getLogger().log(Level.WARNING, "Could not instantiate source module " + sourceId, exception);
                 continue;
             }
             if (!isSourceAvailableSafely(source, env)) {
@@ -502,7 +583,8 @@ public final class ControlMapPlugin extends JavaPlugin {
             if (!current.isMapEnabled(mapId)) {
                 continue;
             }
-            MapPlatformModule candidate = preloadedMaps.remove(mapId);
+            MapPlatformModule preloaded = preloadedMaps.remove(mapId);
+            MapPlatformModule candidate = preloaded;
             if (candidate == null) {
                 try {
                     candidate = entry.getValue().get();
@@ -512,6 +594,12 @@ public final class ControlMapPlugin extends JavaPlugin {
                 }
             }
             if (!isMapAvailableSafely(candidate, env)) {
+                if (preloaded != null) {
+                    try {
+                        preloaded.disable();
+                    } catch (Throwable ignored) {
+                    }
+                }
                 continue;
             }
             env.registerClassLoader(candidate.getClass().getClassLoader());

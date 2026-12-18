@@ -6,9 +6,9 @@ import lombok.experimental.UtilityClass;
 
 @UtilityClass
 final class ChatText {
-    private static final Pattern FCOLOR = Pattern.compile("</?fcolor:[0-9]+>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FCOLOR = Pattern.compile("(?<!\\\\)</?fcolor:[0-9]+>", Pattern.CASE_INSENSITIVE);
     private static final Pattern EMPHASIS = Pattern.compile(
-            "ControlMap|/(?:controlmap|cm) (?:reload|rescan|status|modules|debug)|/poi(?: [a-z]+)?");
+            "ControlMap|/(?:controlmap|cm) (?:reload|rescan|status|modules|debug|backup)|/poi(?: [a-z]+)?");
 
     static String withPulsePalette(String message) {
         return FCOLOR.matcher(message).find() ? message

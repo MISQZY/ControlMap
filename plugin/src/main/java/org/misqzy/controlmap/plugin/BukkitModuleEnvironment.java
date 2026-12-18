@@ -68,6 +68,9 @@ final class BukkitModuleEnvironment implements ModuleEnvironment {
             return Optional.empty();
         }
         String fileName = iconPath.contains("/") ? iconPath.substring(iconPath.lastIndexOf('/') + 1) : iconPath;
+        if (fileName.isEmpty()) {
+            return Optional.empty();
+        }
         List<Path> fileCandidates = List.of(
                 dataDirectory.resolve("icons").resolve(iconPath),
                 dataDirectory.resolve("icons").resolve(fileName),
@@ -114,16 +117,20 @@ final class BukkitModuleEnvironment implements ModuleEnvironment {
 
     @Override
     public Optional<InputStream> openResource(String path) {
-        InputStream stream = plugin.getResource(path);
+        String normalized = path.startsWith("/") ? path.substring(1) : path;
+        if (normalized.isEmpty()) {
+            return Optional.empty();
+        }
+        InputStream stream = plugin.getResource(normalized);
         if (stream != null) {
             return Optional.of(stream);
         }
-        InputStream fromPlugin = plugin.getClass().getClassLoader().getResourceAsStream(path);
+        InputStream fromPlugin = plugin.getClass().getClassLoader().getResourceAsStream(normalized);
         if (fromPlugin != null) {
             return Optional.of(fromPlugin);
         }
         for (ClassLoader loader : moduleClassLoaders) {
-            InputStream external = loader.getResourceAsStream(path);
+            InputStream external = loader.getResourceAsStream(normalized);
             if (external != null) {
                 return Optional.of(external);
             }
