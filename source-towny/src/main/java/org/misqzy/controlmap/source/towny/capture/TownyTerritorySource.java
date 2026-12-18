@@ -29,6 +29,10 @@ public final class TownyTerritorySource {
     private final Map<UUID, Set<UUID>> nationTownIds = new HashMap<>();
     private final Map<UUID, Nation> preparedNations = new HashMap<>();
     private final Set<UUID> underAttackTowns = new HashSet<>();
+    private volatile Map<UUID, Set<UUID>> nationTownIdsSnapshot = Map.of();
+    private volatile Set<UUID> underAttackSnapshot = Set.of();
+    private volatile boolean territoriesStale;
+    private @Nullable Map<UUID, WarIntegrations.SiegeInfo> polledSieges;
     private long totalClaimedPlots;
 
     public TownyTerritorySource(@Nullable TownPlaceholderData placeholders, UnaryOperator<String> townNameFormatter,
@@ -54,13 +58,24 @@ public final class TownyTerritorySource {
         return placeholders != null;
     }
 
+    public boolean consumeTerritoriesStale() {
+        if (!territoriesStale) {
+            return false;
+        }
+        territoriesStale = false;
+        return true;
+    }
+
     public Set<UUID> activeWarTownIds() {
-        var sieges = captureOptions.warIntegrations().activeSiegesByTown().keySet();
+        Map<UUID, WarIntegrations.SiegeInfo> activeSieges = captureOptions.warIntegrations().activeSiegesByTown();
+        this.polledSieges = activeSieges;
+        var sieges = activeSieges.keySet();
         var eventWar = captureOptions.warIntegrations().activeEventWarTownIds();
-        if (underAttackTowns.isEmpty() && sieges.isEmpty() && eventWar.isEmpty()) {
+        Set<UUID> underAttack = underAttackSnapshot;
+        if (underAttack.isEmpty() && sieges.isEmpty() && eventWar.isEmpty()) {
             return Set.of();
         }
-        var ids = new HashSet<>(underAttackTowns);
+        var ids = new HashSet<>(underAttack);
         ids.addAll(sieges);
         ids.addAll(eventWar);
         return ids;
@@ -71,8 +86,10 @@ public final class TownyTerritorySource {
     }
 
     public @Nullable TownyCaptureSession begin(boolean includeTerritories, TownyChanges.Batch changes) {
+        Map<UUID, WarIntegrations.SiegeInfo> cachedSieges = polledSieges;
+        polledSieges = null;
         return Towny.getPlugin().isError() ? null : new TownyCaptureSession(
-                includeTerritories, changes, nationTownIds, captureOptions);
+                includeTerritories, changes, nationTownIdsSnapshot, captureOptions, cachedSieges);
     }
 
     private record PreparedTown(@Nullable Town territory, @Nullable UUID nationId,
@@ -81,12 +98,21 @@ public final class TownyTerritorySource {
     public record Prepared(@Nullable TownySnapshot snapshot, int townCount, long claimedPlots) {}
 
     public Prepared prepare(Captured captured) {
+        if (!captured.includeTerritories) {
+            territoriesStale = true;
+        }
         Map<UUID, TownPlaceholderData.Values> fullResidents =
                 placeholders != null && captured.full ? new HashMap<>() : null;
+        Map<UUID, PreparedTown> preservedRemoved = new HashMap<>();
         if (captured.full) {
-            preparedTowns.clear();
+            if (captured.includeTerritories) {
+                preparedTowns.clear();
+                preparedNations.clear();
+            } else {
+                preservedRemoved.putAll(preparedTowns);
+                preparedTowns.clear();
+            }
             nationTownIds.clear();
-            preparedNations.clear();
             underAttackTowns.clear();
             totalClaimedPlots = 0;
         } else {
@@ -94,6 +120,7 @@ public final class TownyTerritorySource {
                 underAttackTowns.remove(changedId);
                 PreparedTown removed = preparedTowns.remove(changedId);
                 if (removed != null) {
+                    preservedRemoved.put(changedId, removed);
                     if (removed.nationId() != null) {
                         Set<UUID> members = nationTownIds.get(removed.nationId());
                         if (members != null) {
@@ -104,38 +131,38 @@ public final class TownyTerritorySource {
                         }
                     }
                     totalClaimedPlots -= removed.values().claimedPlots();
-                    if (placeholders != null) {
-                        removed.residentIds().forEach(id -> placeholders.remove(id, removed.values()));
-                    }
                 }
             }
         }
         for (TownData town : captured.towns) {
+            PreparedTown previousTown = preservedRemoved.get(town.id());
             Town territory = null;
-            boolean eligible = !town.plots().isEmpty()
-                    && (captureOptions.minTownBlocks() <= 0 || town.plots().size() >= captureOptions.minTownBlocks());
-            if (eligible) {
-                var names = town.residentNames().stream().sorted().toList();
-                Nation nation = town.nation();
-                if (nation != null) {
-                    nation = preparedNations.compute(nation.id(), (id, existing) -> {
-                        List<String> sortedEnemies = town.nation().enemies().stream()
-                                .map(nationNameFormatter)
-                                .sorted()
-                                .toList();
-                        return new Nation(id, nationNameFormatter.apply(town.nation().name()), town.nation().king(),
-                                town.nation().mapColor(), town.nation().spawn(), town.nation().neutral(), sortedEnemies);
-                    });
-                    nationTownIds.computeIfAbsent(nation.id(), ignored -> new HashSet<>()).add(town.id());
+            if (!captured.includeTerritories) {
+                territory = previousTown != null ? previousTown.territory() : null;
+            } else {
+                boolean eligible = !town.plots().isEmpty()
+                        && (captureOptions.minTownBlocks() <= 0 || town.plots().size() >= captureOptions.minTownBlocks());
+                if (eligible) {
+                    var names = town.residentNames().stream().sorted().toList();
+                    Nation nation = town.nation();
+                    if (nation != null) {
+                        nation = preparedNations.compute(nation.id(), (id, existing) -> {
+                            List<String> sortedEnemies = town.nation().enemies().stream()
+                                    .sorted()
+                                    .toList();
+                            return new Nation(id, town.nation().name(), town.nation().king(),
+                                    town.nation().mapColor(), town.nation().spawn(), town.nation().neutral(), sortedEnemies);
+                        });
+                        nationTownIds.computeIfAbsent(nation.id(), ignored -> new HashSet<>()).add(town.id());
+                    }
+                    territory = new Town(town.id(), town.name(), town.mayor(), town.residentCount(),
+                            names, Set.copyOf(town.plots()), town.spawns(), town.color(), nation, town.nationColor(),
+                            town.neutral(), town.ruined(), town.underAttack(), town.warStatus(),
+                            town.townLevel(), town.townType(), town.details());
                 }
-                String formattedTownName = townNameFormatter.apply(town.name());
-                territory = new Town(town.id(), formattedTownName, town.mayor(), town.residentCount(),
-                        names, Set.copyOf(town.plots()), town.spawns(), town.color(), nation, town.nationColor(),
-                        town.neutral(), town.ruined(), town.underAttack(), town.warStatus(),
-                        town.townLevel(), town.townType(), town.details());
-                if (town.underAttack()) {
-                    underAttackTowns.add(town.id());
-                }
+            }
+            if (town.underAttack()) {
+                underAttackTowns.add(town.id());
             }
             Nation effectiveNation = territory != null ? territory.nation() : town.nation();
             UUID nationId = effectiveNation != null ? effectiveNation.id() : null;
@@ -155,6 +182,18 @@ public final class TownyTerritorySource {
                     town.residentIds().forEach(id -> fullResidents.put(id, values));
                 } else {
                     town.residentIds().forEach(id -> placeholders.put(id, values));
+                }
+            }
+        }
+        if (placeholders != null && fullResidents == null) {
+            for (var entry : preservedRemoved.entrySet()) {
+                PreparedTown removed = entry.getValue();
+                PreparedTown current = preparedTowns.get(entry.getKey());
+                Set<UUID> currentResidents = current == null ? Set.of() : Set.copyOf(current.residentIds());
+                for (UUID oldResident : removed.residentIds()) {
+                    if (!currentResidents.contains(oldResident)) {
+                        placeholders.remove(oldResident, removed.values());
+                    }
                 }
             }
         }
@@ -182,6 +221,10 @@ public final class TownyTerritorySource {
         if (fullResidents != null) {
             placeholders.replaceAll(fullResidents);
         }
+        Map<UUID, Set<UUID>> nationCopy = new HashMap<>(nationTownIds.size());
+        nationTownIds.forEach((nationId, members) -> nationCopy.put(nationId, Set.copyOf(members)));
+        nationTownIdsSnapshot = Map.copyOf(nationCopy);
+        underAttackSnapshot = Set.copyOf(underAttackTowns);
         return new Prepared(snapshot, preparedTowns.size(), totalClaimedPlots);
     }
 

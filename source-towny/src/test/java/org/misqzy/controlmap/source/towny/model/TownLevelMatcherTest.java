@@ -15,6 +15,8 @@ class TownLevelMatcherTest {
         assertEquals("Large Town", TownLevelMatcher.extractTownType(" §6(Large Town)", ""));
         assertEquals("Hamlet", TownLevelMatcher.extractTownType("", "&a[Hamlet]"));
         assertEquals("Мегаполис", TownLevelMatcher.extractTownType(" (Мегаполис)", ""));
+        assertEquals("Empire", TownLevelMatcher.extractTownType(" &#FF5500(Empire)", ""));
+        assertEquals("Citadel", TownLevelMatcher.extractTownType(" {#12AB34}[Citadel]", ""));
         assertEquals("", TownLevelMatcher.extractTownType("   ", null));
     }
 

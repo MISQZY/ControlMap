@@ -60,7 +60,8 @@ public final class TownyCaptureSession implements CaptureSession {
                           int minTownBlocks, int minResidents) {}
 
     TownyCaptureSession(boolean includeTerritories, TownyChanges.Batch changes,
-                        Map<UUID, Set<UUID>> nationTownIds, CaptureOptions options) {
+                        Map<UUID, Set<UUID>> nationTownIds, CaptureOptions options,
+                        @Nullable Map<UUID, WarIntegrations.SiegeInfo> preloadedSieges) {
         this.includeTerritories = includeTerritories;
         this.full = changes.full();
         this.ignoredWorlds = options.ignoredWorlds();
@@ -70,7 +71,7 @@ public final class TownyCaptureSession implements CaptureSession {
         this.collectPlaceholders = options.collectPlaceholders();
         this.minTownBlocks = options.minTownBlocks();
         this.minResidents = options.minResidents();
-        this.activeSieges = warIntegrations.activeSiegesByTown();
+        this.activeSieges = preloadedSieges != null ? preloadedSieges : warIntegrations.activeSiegesByTown();
 
         var api = TownyAPI.getInstance();
         if (full) {
@@ -204,21 +205,23 @@ public final class TownyCaptureSession implements CaptureSession {
             String nationName = liveNation == null ? "" : liveNation.getName();
             boolean hasMapPlots = !plots.isEmpty() && (minTownBlocks <= 0 || plots.size() >= minTownBlocks);
             if (hasMapPlots) {
-                TownSnapshotFactory.addSpawn(spawns, live.getSpawnOrNull(), SpawnType.TOWN);
-                live.getAllOutpostSpawns().forEach(location -> TownSnapshotFactory.addSpawn(spawns, location, SpawnType.OUTPOST));
+                TownSnapshotFactory.addSpawn(spawns, live.getSpawnOrNull(), SpawnType.TOWN, ignoredWorlds);
+                live.getAllOutpostSpawns().forEach(location -> TownSnapshotFactory.addSpawn(spawns, location, SpawnType.OUTPOST, ignoredWorlds));
                 color = TownSnapshotFactory.mapColor(live.getMapColorHexCode());
             }
             if (liveNation != null && (hasMapPlots || collectPlaceholders)) {
                 nation = nations.computeIfAbsent(liveNation.getUUID(),
-                        key -> TownSnapshotFactory.createNation(liveNation));
+                        key -> TownSnapshotFactory.createNation(liveNation, ignoredWorlds));
                 if (hasMapPlots) {
                     nationalColor = TownSnapshotFactory.mapColor(live.getNationMapColorHexCode());
                 }
             }
             WarIntegrations.TownWarState warState = warIntegrations.readTownWar(live, activeSieges);
-            if (showOnMap && warState.flag() != null && !plots.isEmpty()) {
+            if (hasMapPlots && warState.flag() != null) {
                 var flag = warState.flag();
-                spawns.add(new Spawn(flag.world(), flag.x(), flag.y(), flag.z(), SpawnType.SIEGE_FLAG));
+                if (!ignoredWorlds.contains(flag.world().name().toLowerCase(Locale.ROOT))) {
+                    spawns.add(new Spawn(flag.world(), flag.x(), flag.y(), flag.z(), SpawnType.SIEGE_FLAG));
+                }
             }
             TownDetails details = showOnMap ? TownSnapshotFactory.createDetails(live) : TownDetails.EMPTY;
             collected.add(new TownData(id, live.getName(), mayor, nationName, neutral, ruined,

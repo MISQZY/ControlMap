@@ -47,9 +47,8 @@ public final class TownyChanges implements Listener {
         if (trackBankTransactions) {
             registerDynamicTownEvent(plugin, "com.palmergames.bukkit.towny.event.economy.TownTransactionEvent", "getTown", false);
         }
-        registerDynamicTownEvent(plugin, "com.palmergames.bukkit.towny.event.town.TownSetBoardEvent", "getTown", false);
-        registerDynamicTownEvent(plugin, "com.palmergames.bukkit.towny.event.town.TownSetTaxesEvent", "getTown", false);
-        registerDynamicTownEvent(plugin, "com.palmergames.bukkit.towny.event.nation.NationSetCapitalEvent", "getNation", true);
+        registerDynamicTownEvent(plugin, "com.palmergames.bukkit.towny.event.town.TownConqueredEvent", "getTown", false);
+        registerDynamicTownEvent(plugin, "com.palmergames.bukkit.towny.event.town.TownUnconquerEvent", "getTown", false);
     }
 
     public void unregister() {
@@ -100,7 +99,12 @@ public final class TownyChanges implements Listener {
             fullScan = false;
         }
         if (!batch.full()) {
-            pending.forEach(change -> add(change.id().get(), change.nation() ? batch.nations() : batch.towns()));
+            for (DeferredChange change : pending) {
+                try {
+                    add(change.id().get(), change.nation() ? batch.nations() : batch.towns());
+                } catch (RuntimeException ignored) {
+                }
+            }
         }
         return batch;
     }

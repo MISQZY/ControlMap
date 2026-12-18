@@ -26,17 +26,16 @@ import org.misqzy.controlmap.source.towny.config.TownySettings;
 import org.misqzy.controlmap.source.towny.integration.TownPlaceholderData;
 import org.misqzy.controlmap.source.towny.integration.TownyPlaceholderExpansion;
 import org.misqzy.controlmap.source.towny.integration.WarIntegrations;
-import org.misqzy.controlmap.source.towny.model.TownyLayer;
 import org.misqzy.controlmap.source.towny.render.TownyFrameRenderer;
 
 final class TownySourceBackend {
     private final TownyChanges changes = new TownyChanges();
-    private @Nullable TownySettings settings;
-    private @Nullable TownyTerritorySource territorySource;
-    private @Nullable TownyFrameRenderer renderer;
-    private @Nullable Runnable stopPlaceholders;
-    private Set<String> ignoredWorlds = Set.of();
-    private boolean active;
+    private volatile @Nullable TownySettings settings;
+    private volatile @Nullable TownyTerritorySource territorySource;
+    private volatile @Nullable TownyFrameRenderer renderer;
+    private volatile @Nullable Runnable stopPlaceholders;
+    private volatile Set<String> ignoredWorlds = Set.of();
+    private volatile boolean active;
 
     void enable(SourceContext context) throws Exception {
         var env = context.environment();
@@ -59,9 +58,7 @@ final class TownySourceBackend {
 
         var warIntegrations = WarIntegrations.create(plugin.getServer().getPluginManager(),
                 loaded.siegeWarEnabled(), loaded.townyWarEnabled(), env.logger());
-        TownySettings activeSettings = warIntegrations.isEnabled()
-                ? loaded
-                : loaded.withoutLayerKind(TownyLayer.Kind.AT_WAR);
+        TownySettings activeSettings = loaded;
 
         this.settings = activeSettings;
         this.territorySource = new TownyTerritorySource(
@@ -77,7 +74,8 @@ final class TownySourceBackend {
         );
         boolean trackBankTransactions = activeSettings.layers().values().stream()
                 .anyMatch(style -> style.popup().contains("{bank}") || style.label().contains("{bank}")
-                        || style.popupTranslations().values().stream().anyMatch(v -> v.contains("{bank}")));
+                        || style.popupTranslations().values().stream().anyMatch(v -> v.contains("{bank}"))
+                        || style.labelTranslations().values().stream().anyMatch(v -> v.contains("{bank}")));
         this.renderer = new TownyFrameRenderer(activeSettings);
         changes.register(plugin, trackBankTransactions);
         changes.requestFull();
@@ -87,9 +85,14 @@ final class TownySourceBackend {
     void disable() {
         active = false;
         changes.unregister();
-        if (stopPlaceholders != null) {
-            stopPlaceholders.run();
-            stopPlaceholders = null;
+        Runnable stop = stopPlaceholders;
+        stopPlaceholders = null;
+        if (stop != null) {
+            try {
+                stop.run();
+            } catch (RuntimeException | LinkageError ignored) {
+                // PlaceholderAPI may already have been disabled during server shutdown.
+            }
         }
         territorySource = null;
         renderer = null;
@@ -101,23 +104,28 @@ final class TownySourceBackend {
     }
 
     boolean hasRenderableLayers() {
-        return renderer != null && !renderer.declaredLayers().isEmpty();
+        TownyFrameRenderer currentRenderer = renderer;
+        return currentRenderer != null && !currentRenderer.declaredLayers().isEmpty();
     }
 
     boolean hasBackgroundFeatures() {
-        return territorySource != null && territorySource.hasPlaceholders();
+        TownyTerritorySource source = territorySource;
+        return source != null && source.hasPlaceholders();
     }
 
     List<LayerDescriptor> declaredLayers() {
-        return renderer == null ? List.of() : renderer.declaredLayers();
+        TownyFrameRenderer currentRenderer = renderer;
+        return currentRenderer == null ? List.of() : currentRenderer.declaredLayers();
     }
 
     Map<String, IconSpec> declaredIcons() {
-        return renderer == null ? Map.of() : renderer.declaredIcons();
+        TownyFrameRenderer currentRenderer = renderer;
+        return currentRenderer == null ? Map.of() : currentRenderer.declaredIcons();
     }
 
     boolean toolbarButtonRequested() {
-        return settings != null && settings.townsToolbarButton();
+        TownySettings current = settings;
+        return current != null && current.townsToolbarButton();
     }
 
     void requestFullRescan() {
@@ -125,28 +133,31 @@ final class TownySourceBackend {
     }
 
     boolean requiresFullRescan() {
-        return territorySource != null && territorySource.hasActiveFlagWar();
+        TownyTerritorySource source = territorySource;
+        return source != null && source.hasActiveFlagWar();
     }
 
     void beforeCapturePoll() {
-        if (territorySource != null) {
-            territorySource.activeWarTownIds().forEach(changes::markTown);
+        TownyTerritorySource source = territorySource;
+        if (source != null) {
+            source.activeWarTownIds().forEach(changes::markTown);
         }
     }
 
     @Nullable CaptureSession beginCapture(boolean includeMapData, boolean fullDue) {
-        if (territorySource == null) {
+        TownyTerritorySource source = territorySource;
+        if (source == null) {
             return null;
         }
-        if (!includeMapData && !territorySource.hasPlaceholders()) {
+        if (!includeMapData && !source.hasPlaceholders()) {
             return null;
         }
-        boolean full = fullDue || requiresFullRescan();
+        boolean full = fullDue || requiresFullRescan() || (includeMapData && source.consumeTerritoriesStale());
         var batch = changes.drain(full);
         if (batch.empty()) {
             return null;
         }
-        var session = territorySource.begin(includeMapData, batch);
+        var session = source.begin(includeMapData, batch);
         if (session == null) {
             changes.requestFull();
         }
@@ -154,15 +165,17 @@ final class TownySourceBackend {
     }
 
     SourceRenderResult processCapture(CapturedData captured) {
-        if (territorySource == null || renderer == null) {
+        TownyTerritorySource source = territorySource;
+        TownyFrameRenderer currentRenderer = renderer;
+        if (source == null || currentRenderer == null) {
             return new SourceRenderResult(Map.of(), 0, 0);
         }
         var townyCaptured = (TownyCaptureSession.Captured) captured;
-        var prepared = territorySource.prepare(townyCaptured);
+        var prepared = source.prepare(townyCaptured);
         if (prepared.snapshot() == null) {
             return new SourceRenderResult(Map.of(), prepared.townCount(), prepared.claimedPlots());
         }
-        var worlds = renderer.render(prepared.snapshot());
+        var worlds = currentRenderer.render(prepared.snapshot());
         return new SourceRenderResult(worlds, prepared.townCount(), prepared.claimedPlots());
     }
 
@@ -174,7 +187,9 @@ final class TownySourceBackend {
     }
 
     Optional<DebugInfo> inspectDebug(String query) {
-        if (!active || settings == null) {
+        TownySettings currentSettings = settings;
+        Set<String> currentIgnoredWorlds = ignoredWorlds;
+        if (!active || currentSettings == null) {
             return Optional.empty();
         }
         var api = TownyAPI.getInstance();
@@ -187,12 +202,12 @@ final class TownySourceBackend {
         }
         String world = town.getWorld() != null ? town.getWorld().getName() : "-";
         var nation = town.getNationOrNull();
-        boolean ignored = settings.ignoredTowns().contains(town.getName().toLowerCase(Locale.ROOT))
-                || (!world.equals("-") && ignoredWorlds.contains(world.toLowerCase(Locale.ROOT)));
+        boolean ignored = currentSettings.ignoredTowns().contains(town.getName().toLowerCase(Locale.ROOT))
+                || (!world.equals("-") && currentIgnoredWorlds.contains(world.toLowerCase(Locale.ROOT)));
         int plotCount = town.getNumTownBlocks();
         int residentCount = town.getNumResidents();
-        boolean belowMinBlocks = settings.minTownBlocks() > 0 && plotCount < settings.minTownBlocks();
-        boolean belowMinResidents = settings.minResidents() > 0 && residentCount < settings.minResidents();
+        boolean belowMinBlocks = currentSettings.minTownBlocks() > 0 && plotCount < currentSettings.minTownBlocks();
+        boolean belowMinResidents = currentSettings.minResidents() > 0 && residentCount < currentSettings.minResidents();
         int level = TownSnapshotFactory.townLevelNumber(town);
         String townType = TownSnapshotFactory.townType(town);
         var details = new LinkedHashMap<String, String>();
@@ -203,10 +218,10 @@ final class TownySourceBackend {
         details.put("residents", Integer.toString(residentCount));
         details.put("ignored", Boolean.toString(ignored));
         if (belowMinBlocks) {
-            details.put("filtered-min-blocks", plotCount + " < " + settings.minTownBlocks());
+            details.put("filtered-min-blocks", plotCount + " < " + currentSettings.minTownBlocks());
         }
         if (belowMinResidents) {
-            details.put("filtered-min-residents", residentCount + " < " + settings.minResidents());
+            details.put("filtered-min-residents", residentCount + " < " + currentSettings.minResidents());
         }
         details.put("ruined", Boolean.toString(town.isRuined()));
         details.put("neutral", Boolean.toString(town.isNeutral()));

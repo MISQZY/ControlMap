@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
  */
 @UtilityClass
 public final class TownLevelMatcher {
-    private static final Pattern COLOR_CODES = Pattern.compile("(?i)[§&][0-9a-fk-orx]");
+    private static final Pattern COLOR_CODES = Pattern.compile(
+            "(?i)(?:&#[0-9a-f]{6}|\\{#[0-9a-f]{6}}|<#[0-9a-f]{6}>|[§&][0-9a-fk-orx])");
     private static final Pattern SLUG_SEPARATOR = Pattern.compile("[\\s_]+");
 
     /**
@@ -32,7 +33,7 @@ public final class TownLevelMatcher {
         return SLUG_SEPARATOR.matcher(cleaned).replaceAll("-");
     }
 
-    public static <T> @Nullable Match<T> findMatch(int levelNumber, String townType, Map<String, T> configured) {
+    public static <T> @Nullable Match<T> findMatch(int levelNumber, @Nullable String townType, Map<String, T> configured) {
         if (configured.isEmpty()) {
             return null;
         }

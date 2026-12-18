@@ -21,7 +21,7 @@ import org.misqzy.controlmap.core.module.TerritorySourceModule;
 public final class TownySourceModule implements TerritorySourceModule {
     public static final String ID = "towny";
 
-    private @Nullable TownySourceBackend backend;
+    private volatile @Nullable TownySourceBackend backend;
 
     @Override
     public String id() {
@@ -41,84 +41,106 @@ public final class TownySourceModule implements TerritorySourceModule {
     @Override
     public void enable(SourceContext context) throws Exception {
         TownySourceBackend instance = new TownySourceBackend();
-        instance.enable(context);
-        backend = instance;
+        try {
+            instance.enable(context);
+            backend = instance;
+        } catch (Throwable failure) {
+            try {
+                instance.disable();
+            } catch (Throwable ignored) {
+            }
+            throw failure;
+        }
     }
 
     @Override
     public void disable() {
-        if (backend != null) {
-            backend.disable();
-            backend = null;
+        TownySourceBackend current = backend;
+        backend = null;
+        if (current != null) {
+            current.disable();
         }
     }
 
     @Override
     public boolean isActive() {
-        return backend != null && backend.isActive();
+        TownySourceBackend current = backend;
+        return current != null && current.isActive();
     }
 
     @Override
     public boolean hasRenderableLayers() {
-        return backend != null && backend.hasRenderableLayers();
+        TownySourceBackend current = backend;
+        return current != null && current.hasRenderableLayers();
     }
 
     @Override
     public boolean hasBackgroundFeatures() {
-        return backend != null && backend.hasBackgroundFeatures();
+        TownySourceBackend current = backend;
+        return current != null && current.hasBackgroundFeatures();
     }
 
     @Override
     public List<LayerDescriptor> declaredLayers() {
-        return backend == null ? List.of() : backend.declaredLayers();
+        TownySourceBackend current = backend;
+        return current == null ? List.of() : current.declaredLayers();
     }
 
     @Override
     public Map<String, IconSpec> declaredIcons() {
-        return backend == null ? Map.of() : backend.declaredIcons();
+        TownySourceBackend current = backend;
+        return current == null ? Map.of() : current.declaredIcons();
     }
 
     @Override
     public boolean toolbarButtonRequested() {
-        return backend != null && backend.toolbarButtonRequested();
+        TownySourceBackend current = backend;
+        return current != null && current.toolbarButtonRequested();
     }
 
     @Override
     public void requestFullRescan() {
-        if (backend != null) {
-            backend.requestFullRescan();
+        TownySourceBackend current = backend;
+        if (current != null) {
+            current.requestFullRescan();
         }
     }
 
     @Override
     public boolean requiresFullRescan() {
-        return backend != null && backend.requiresFullRescan();
+        TownySourceBackend current = backend;
+        return current != null && current.requiresFullRescan();
     }
 
     @Override
     public void beforeCapturePoll() {
-        if (backend != null) {
-            backend.beforeCapturePoll();
+        TownySourceBackend current = backend;
+        if (current != null) {
+            current.beforeCapturePoll();
         }
     }
 
     @Override
     public @Nullable CaptureSession beginCapture(boolean includeMapData, boolean fullDue) {
-        return backend == null ? null : backend.beginCapture(includeMapData, fullDue);
+        TownySourceBackend current = backend;
+        return current == null ? null : current.beginCapture(includeMapData, fullDue);
     }
 
     @Override
     public SourceRenderResult processCapture(CapturedData captured) {
-        return backend == null ? new SourceRenderResult(Map.of(), 0, 0) : backend.processCapture(captured);
+        TownySourceBackend current = backend;
+        return current == null ? new SourceRenderResult(Map.of(), 0, 0) : current.processCapture(captured);
     }
 
     @Override
     public List<String> debugCompletions() {
-        return backend == null ? List.of() : backend.debugCompletions();
+        TownySourceBackend current = backend;
+        return current == null ? List.of() : current.debugCompletions();
     }
 
     @Override
     public Optional<DebugInfo> inspectDebug(String query) {
-        return backend == null ? Optional.empty() : backend.inspectDebug(query);
+        TownySourceBackend current = backend;
+        return current == null ? Optional.empty() : current.inspectDebug(query);
     }
 }

@@ -152,4 +152,47 @@ class TownyFrameRendererTest {
         assertEquals("Тест 1", nationArea.label());
         assertEquals("<b>Тест 1</b> | Враг 2", nationArea.detailHtml());
     }
+
+    @Test
+    void territorySourcePreservesTerritoriesAcrossPlaceholderOnlyCapturesAndAvoidsDoubleFormatting() {
+        var world = new WorldRef(UUID.randomUUID(), "world");
+        UUID townId = UUID.randomUUID();
+        UUID residentId = UUID.randomUUID();
+        var placeholders = new org.misqzy.controlmap.source.towny.integration.TownPlaceholderData();
+        var source = new org.misqzy.controlmap.source.towny.capture.TownyTerritorySource(
+                placeholders,
+                name -> "[Town] " + name,
+                name -> "[Nation] " + name,
+                Set.of("ignored"),
+                Set.of(),
+                org.misqzy.controlmap.source.towny.integration.WarIntegrations.disabled(),
+                true, 0, 0);
+
+        var plot = new Plot(world, new Cell(0, 0), "default", null);
+        var townWithPlots = new org.misqzy.controlmap.source.towny.capture.TownyCaptureSession.TownData(
+                townId, "Alpha", "Mayor", "", false, false, false, "", 1, "Settlement",
+                1, 1, List.of("Mayor"), List.of(residentId), List.of(plot), List.of(), null, null, null, TownDetails.EMPTY);
+        var initial = source.prepare(new org.misqzy.controlmap.source.towny.capture.TownyCaptureSession.Captured(
+                16, true, true, Set.of(), List.of(townWithPlots)));
+        assertNotNull(initial.snapshot());
+        // Raw name preserved in snapshot (no double formatting when passed to TownyFrameRenderer).
+        assertEquals("Alpha", initial.snapshot().towns().get(townId).name());
+        // Placeholder gets formatted once.
+        assertEquals("[Town] Alpha", placeholders.get(residentId).town());
+
+        // Placeholder-only delta capture (includeTerritories=false, plots=empty) marks territories stale without wiping cache.
+        var papiOnly = new org.misqzy.controlmap.source.towny.capture.TownyCaptureSession.TownData(
+                townId, "Alpha", "Mayor", "", false, false, false, "", 1, "Settlement",
+                2, 1, List.of(), List.of(residentId), List.of(), List.of(), null, null, null, TownDetails.EMPTY);
+        source.prepare(new org.misqzy.controlmap.source.towny.capture.TownyCaptureSession.Captured(
+                16, false, false, Set.of(townId), List.of(papiOnly)));
+        assertTrue(source.consumeTerritoriesStale());
+        assertEquals(2, placeholders.get(residentId).residentCount());
+
+        // Next map capture still retains previously cached town territory even if another town changed.
+        var afterReturn = source.prepare(new org.misqzy.controlmap.source.towny.capture.TownyCaptureSession.Captured(
+                16, true, false, Set.of(), List.of()));
+        assertNotNull(afterReturn.snapshot());
+        assertTrue(afterReturn.snapshot().towns().containsKey(townId));
+    }
 }

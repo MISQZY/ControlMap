@@ -9,6 +9,7 @@ import java.util.Map;
 
 import lombok.experimental.UtilityClass;
 import org.bukkit.configuration.ConfigurationSection;
+import org.jspecify.annotations.Nullable;
 import org.misqzy.controlmap.core.model.ColorRgba;
 import org.misqzy.controlmap.core.model.HeightMode;
 import org.misqzy.controlmap.core.module.LocalizationBundle;
@@ -66,8 +67,8 @@ final class TownyLayerStyleReader {
         return Map.copyOf(levels);
     }
 
-    private static PointStyle readPointStyle(ConfigurationSection config, String path, String labelKey,
-                                             LocalizationBundle localization, String fallbackLabelKey) {
+    private static @Nullable PointStyle readPointStyle(ConfigurationSection config, String path, String labelKey,
+                                                       LocalizationBundle localization, @Nullable String fallbackLabelKey) {
         if (!config.contains(path + ".icon")) {
             return null;
         }
@@ -107,8 +108,8 @@ final class TownyLayerStyleReader {
     }
 
     static LayerStyle readStyle(ConfigurationSection config, LocalizationBundle localization, String path,
-                                String messagesPath, Map<String, String> popupTranslations,
-                                Map<String, String> labelTranslations) {
+                                String popupMessagesPath, String labelMessagesPath,
+                                Map<String, String> popupTranslations, Map<String, String> labelTranslations) {
         String map = path + ".map";
         String height = map + ".height";
         String style = path + ".style";
@@ -125,8 +126,8 @@ final class TownyLayerStyleReader {
                 color(config, style + ".line"),
                 TownyYamlReader.integer(config, style + ".line.width", 0),
                 color(config, style + ".fill"),
-                text(config, localization, description, messagesPath, "marker-label"),
-                text(config, localization, description, messagesPath, "popup"),
+                text(config, localization, description, labelMessagesPath, "marker-label"),
+                text(config, localization, description, popupMessagesPath, "popup"),
                 popupTranslations,
                 labelTranslations,
                 colorSource(config, style + ".color-source")

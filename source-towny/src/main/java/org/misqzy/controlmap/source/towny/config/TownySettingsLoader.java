@@ -74,13 +74,14 @@ final class TownySettingsLoader {
         var styles = new LinkedHashMap<TownyLayer, LayerStyle>();
         var layerTranslations = new HashMap<TownyLayer, Map<String, String>>();
         enabledLayers.forEach((layer, path) -> {
-            String messagesPath = "layers." + messageKey(localization, layer);
+            String popupMessagesPath = "layers." + messageKey(localization, layer, "popup");
+            String labelMessagesPath = "layers." + messageKey(localization, layer, "marker-label");
             var popups = layers.contains(path + ".description.popup", true)
-                    ? Map.<String, String>of() : localization.translations(messagesPath + ".popup");
+                    ? Map.<String, String>of() : localization.translations(popupMessagesPath + ".popup");
             var labelTranslations = layers.contains(path + ".description.marker-label", true)
-                    ? Map.<String, String>of() : localization.translations(messagesPath + ".marker-label");
+                    ? Map.<String, String>of() : localization.translations(labelMessagesPath + ".marker-label");
             styles.put(layer, TownyLayerStyleReader.readStyle(
-                    layers, localization, path, messagesPath, popups, labelTranslations));
+                    layers, localization, path, popupMessagesPath, labelMessagesPath, popups, labelTranslations));
             layerTranslations.put(layer, localization.translations(
                     TownyYamlReader.string(layers, path + ".description.name")));
         });
@@ -164,10 +165,9 @@ final class TownySettingsLoader {
         }
     }
 
-    private static String messageKey(LocalizationBundle localization, TownyLayer layer) {
+    private static String messageKey(LocalizationBundle localization, TownyLayer layer, String field) {
         String specific = "layers." + layer.key();
-        if (localization.findText(specific + ".popup").isPresent()
-                || localization.findText(specific + ".marker-label").isPresent()) {
+        if (localization.findText(specific + "." + field).isPresent()) {
             return layer.key();
         }
         return switch (layer.kind()) {

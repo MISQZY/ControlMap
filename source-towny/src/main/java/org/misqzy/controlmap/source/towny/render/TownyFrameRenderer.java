@@ -44,6 +44,7 @@ public final class TownyFrameRenderer {
     private final Map<TownyLayer, LayerDescriptor> descriptors;
     private final List<LayerDescriptor> orderedDescriptors;
     private final Map<String, IconSpec> declaredIcons;
+    private final Set<String> availableLocales;
     private Map<WorldRef, RenderedWorldCache> previousWorlds = Map.of();
     private Map<WorldRef, List<Area>> previousAreas = Map.of();
     private Map<WorldRef, Map<String, RenderedLayer>> previousResult = Map.of();
@@ -78,6 +79,7 @@ public final class TownyFrameRenderer {
         this.descriptors = Map.copyOf(descriptorMap);
         this.orderedDescriptors = List.copyOf(ordered);
         this.declaredIcons = collectDeclaredIcons(settings);
+        this.availableLocales = computeAvailableLocales(settings);
     }
 
     public List<LayerDescriptor> declaredLayers() {
@@ -159,7 +161,7 @@ public final class TownyFrameRenderer {
         String multiLocaleHtml = templates.multiLocaleDetail(
                 style.popup(), style.popupTranslations(),
                 style.label(), style.labelTranslations(),
-                label, values, availableLocales(),
+                label, values, availableLocales,
                 locale -> buildValues(area, locale));
         Integer rgb = resolveRgb(style, area);
         ColorRgba line = new ColorRgba(rgb == null ? style.lineColor().rgb() : rgb, style.lineColor().opacity());
@@ -212,7 +214,12 @@ public final class TownyFrameRenderer {
         String multiLocaleHtml = templates.multiLocaleDetail(
                 resolved.style().label(), resolved.style().translations(),
                 resolved.style().label(), resolved.style().translations(),
-                label, pointValues, "");
+                label, pointValues, availableLocales,
+                locale -> {
+                    var localized = new HashMap<>(buildValues(area, locale));
+                    localized.put("index", Integer.toString(pointIndex));
+                    return localized;
+                });
         String markerId = area.id() + "." + resolved.iconKey() + "." + index;
         var iconSpec = new IconSpec(resolved.iconKey(), resolved.style().icon(),
                 resolved.style().anchorX(), resolved.style().anchorY(),
@@ -236,7 +243,7 @@ public final class TownyFrameRenderer {
                 return new ResolvedPoint(SpawnType.RUINED.key(), ruined);
             }
         }
-        if (!area.warStatus().isEmpty()) {
+        if (!area.warStatus().isEmpty() || !area.enemies().isEmpty()) {
             PointStyle war = settings.spawnPoints().get(SpawnType.WAR);
             if (war != null) {
                 return new ResolvedPoint(SpawnType.WAR.key(), war);
@@ -256,13 +263,13 @@ public final class TownyFrameRenderer {
         return fallback == null ? null : new ResolvedPoint(SpawnType.TOWN.key(), fallback);
     }
 
-    private Set<String> availableLocales() {
+    private static Set<String> computeAvailableLocales(TownySettings settings) {
         var locales = new TreeSet<String>();
         locales.addAll(settings.plotTypeTranslations().keySet());
         locales.addAll(settings.townTypeTranslations().keySet());
         locales.addAll(settings.warStatusTranslations().keySet());
         locales.addAll(settings.booleanTranslations().keySet());
-        return locales;
+        return Set.copyOf(locales);
     }
 
     private Map<String, String> buildValues(Area area, @Nullable String locale) {
@@ -337,7 +344,7 @@ public final class TownyFrameRenderer {
         if (lower != null) {
             return lower;
         }
-        String slug = normalized.replace(' ', '-');
+        String slug = TownLevelMatcher.normalizeKey(raw);
         return labels.getOrDefault(slug, raw);
     }
 

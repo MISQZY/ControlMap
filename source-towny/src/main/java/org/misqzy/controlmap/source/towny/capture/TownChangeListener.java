@@ -82,7 +82,16 @@ final class TownChangeListener implements Listener {
     public void onPlotNotForSale(PlotNotForSaleEvent event) { town(event, event::getTown); }
 
     @EventHandler(priority = EventPriority.MONITOR)
-    public void onMayorChanged(TownMayorChangedEvent event) { town(event, event::getTown); }
+    public void onMayorChanged(TownMayorChangedEvent event) {
+        town(event, event::getTown);
+        if (event.isKingChange()) {
+            changes.record(event, () -> {
+                var town = event.getTown();
+                var nation = town == null ? null : town.getNationOrNull();
+                return nation == null ? null : nation.getUUID();
+            }, true);
+        }
+    }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onTownLevelIncreased(TownLevelIncreaseEvent event) { town(event, event::getTown); }

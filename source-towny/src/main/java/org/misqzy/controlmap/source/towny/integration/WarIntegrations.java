@@ -123,6 +123,9 @@ public final class WarIntegrations {
         if (!siege.timeRemaining().isEmpty()) {
             details.append(" · ").append(siege.timeRemaining());
         }
+        if (flagCount > 0) {
+            details.append(" · FlagWar (").append(flagCount).append(')');
+        }
         return details.toString();
     }
 
