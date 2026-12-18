@@ -20,4 +20,13 @@ public record ShopSnapshot(
         SELLING,
         BUYING
     }
+
+    public ShopSnapshot {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+            throw new IllegalArgumentException("Shop coordinates must be finite");
+        }
+        if (!Double.isFinite(price) || price < 0.0) {
+            throw new IllegalArgumentException("Shop price must be finite and non-negative");
+        }
+    }
 }

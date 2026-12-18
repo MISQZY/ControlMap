@@ -4,9 +4,11 @@ import static org.misqzy.controlmap.core.util.ReflectiveAccess.invokeNoArg;
 import static org.misqzy.controlmap.core.util.ReflectiveAccess.numberOrZero;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -17,6 +19,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -54,6 +58,12 @@ import org.misqzy.controlmap.core.util.PlayerNameCache;
  */
 final class ShopsSourceBackend implements Listener {
     private static final boolean FOLIA = detectFolia();
+    private static final Pattern COLOR_CODES = Pattern.compile("§[0-9a-fk-orxA-FK-ORX]");
+    private static final Pattern CHESTSHOP_ITEM_HASH = Pattern.compile("#[A-Za-z0-9]+$");
+    private static final Pattern CHESTSHOP_SEGMENT = Pattern.compile(
+            "^\\s*(?:([BS])\\s+(.+)|(.+?)\\s+([BS]))\\s*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NUMBER_WITH_SUFFIX = Pattern.compile(
+            "([0-9][0-9,]*(?:\\.[0-9]+)?)([KMBT])?", Pattern.CASE_INSENSITIVE);
 
     private final AtomicBoolean dirty = new AtomicBoolean(true);
     private final Map<String, ShopSnapshot> chestShops = new ConcurrentHashMap<>();
@@ -106,9 +116,9 @@ final class ShopsSourceBackend implements Listener {
         if (writer != null) {
             writer.flushAndClose();
         }
+        chestShopStorage = null;
         chestShops.clear();
         ownerNameCache.clear();
-        chestShopStorage = null;
         settings = null;
         renderer = null;
         lastCaptured = List.of();
@@ -253,16 +263,29 @@ final class ShopsSourceBackend implements Listener {
         if (qs == null || !qs.isEnabled()) {
             return;
         }
-        try {
-            Class<?> apiClass = Class.forName("com.ghostchu.quickshop.api.QuickShopAPI");
-            Object api = apiClass.getMethod("getInstance").invoke(null);
-            Object manager = apiClass.getMethod("getShopManager").invoke(api);
-            Object shopsObj = manager.getClass().getMethod("getAllShops").invoke(manager);
-            if (shopsObj instanceof Collection<?> shops) {
-                out.addAll(shops);
+        for (String apiClassName : List.of(
+                "com.ghostchu.quickshop.api.QuickShopAPI",
+                "org.maxgamer.quickshop.api.QuickShopAPI"
+        )) {
+            try {
+                Class<?> apiClass = Class.forName(apiClassName);
+                Object api = apiClass.getMethod("getInstance").invoke(null);
+                if (api == null) {
+                    continue;
+                }
+                Object manager = apiClass.getMethod("getShopManager").invoke(api);
+                if (manager == null) {
+                    continue;
+                }
+                Object shopsObj = manager.getClass().getMethod("getAllShops").invoke(manager);
+                if (shopsObj instanceof Collection<?> shops) {
+                    out.addAll(shops);
+                    return;
+                }
+            } catch (ClassNotFoundException ignored) {
+            } catch (Throwable failure) {
+                logger.log(Level.FINE, "Could not read QuickShop shops via " + apiClassName, failure);
             }
-        } catch (Throwable failure) {
-            logger.log(Level.FINE, "Could not read QuickShop-Hikari shops", failure);
         }
     }
 
@@ -275,10 +298,79 @@ final class ShopsSourceBackend implements Listener {
                 "com.ghostchu.quickshop.api.event.ShopCreateEvent",
                 "com.ghostchu.quickshop.api.event.ShopDeleteEvent",
                 "com.ghostchu.quickshop.api.event.ShopPriceChangeEvent",
-                "com.ghostchu.quickshop.api.event.ShopSuccessPurchaseEvent"
+                "com.ghostchu.quickshop.api.event.ShopPriceEvent",
+                "com.ghostchu.quickshop.api.event.ShopSuccessPurchaseEvent",
+                "com.ghostchu.quickshop.api.event.ShopTypeChangeEvent",
+                "com.ghostchu.quickshop.api.event.ShopOwnershipTransferEvent",
+                "com.ghostchu.quickshop.api.event.ShopItemChangeEvent",
+                "com.ghostchu.quickshop.api.event.ShopUnlimitedStatusEvent",
+                "org.maxgamer.quickshop.api.event.ShopCreateEvent",
+                "org.maxgamer.quickshop.api.event.ShopDeleteEvent",
+                "org.maxgamer.quickshop.api.event.ShopPriceChangeEvent",
+                "org.maxgamer.quickshop.api.event.ShopSuccessPurchaseEvent"
         )) {
             registerDynamicEvent(plugin, eventClassName, event -> triggerRefresh(), logger);
         }
+    }
+
+    record ResolvedOwner(@Nullable UUID uuid, @Nullable String name) {}
+
+    static ResolvedOwner resolveQuickShopOwner(@Nullable Object ownerObj, @Nullable PlayerNameCache cache) {
+        if (ownerObj == null) {
+            return new ResolvedOwner(null, null);
+        }
+        if (ownerObj instanceof UUID uuid) {
+            return new ResolvedOwner(uuid, cache != null ? cache.getCached(uuid) : null);
+        }
+        if (ownerObj instanceof String str) {
+            String clean = stripColor(str);
+            return new ResolvedOwner(null, clean.isBlank() ? null : clean);
+        }
+        String name = extractStringProperty(ownerObj, "getUsernameOptional", "getUsername", "getDisplay");
+        UUID uuid = extractUuidProperty(ownerObj, "getUniqueIdOptional", "getUniqueId");
+        if ((name == null || name.isBlank()) && uuid != null && cache != null) {
+            name = cache.getCached(uuid);
+        }
+        return new ResolvedOwner(uuid, name != null && !name.isBlank() ? stripColor(name) : null);
+    }
+
+    private static @Nullable String extractStringProperty(Object target, String... methodNames) {
+        for (String method : methodNames) {
+            Object raw = unwrapOptional(invokeNoArg(target, method));
+            if (raw instanceof String s && !s.isBlank()) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable UUID extractUuidProperty(Object target, String... methodNames) {
+        for (String method : methodNames) {
+            Object raw = unwrapOptional(invokeNoArg(target, method));
+            if (raw instanceof UUID u) {
+                return u;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable Object unwrapOptional(@Nullable Object value) {
+        if (value instanceof Optional<?> opt) {
+            return opt.orElse(null);
+        }
+        return value;
+    }
+
+    static int extractQuickShopStock(Object shop, boolean buying) {
+        try {
+            Object raw = invokeNoArg(shop, buying ? "getRemainingSpace" : "getRemainingStock");
+            if (raw instanceof Number num) {
+                return num.intValue();
+            }
+        } catch (Throwable ignored) {
+            // On Folia, uncached stock/space queries may reject global-region thread access.
+        }
+        return -1;
     }
 
     /**
@@ -293,23 +385,7 @@ final class ShopsSourceBackend implements Listener {
         Object idObj = invokeNoArg(shop, "getShopId");
         String id = "qs-" + (idObj != null ? idObj : loc.getBlockX() + "_" + loc.getBlockY() + "_" + loc.getBlockZ());
 
-        UUID ownerUuid = null;
-        String ownerName = null;
-        Object ownerObj = invokeNoArg(shop, "getOwner");
-        if (ownerObj != null) {
-            Object name = invokeNoArg(ownerObj, "getUsername");
-            if (name instanceof String s && !s.isBlank()) {
-                ownerName = s;
-            } else {
-                Object uuidObj = invokeNoArg(ownerObj, "getUniqueId");
-                if (uuidObj instanceof UUID uuid) {
-                    ownerUuid = uuid;
-                    ownerName = ownerNameCache.getCached(uuid);
-                } else {
-                    ownerName = ownerObj.toString();
-                }
-            }
-        }
+        ResolvedOwner owner = resolveQuickShopOwner(invokeNoArg(shop, "getOwner"), ownerNameCache);
 
         String displayName = null;
         String materialName = null;
@@ -322,19 +398,15 @@ final class ShopsSourceBackend implements Listener {
             materialName = stack.getType().name();
         }
 
-        double price = numberOrZero(invokeNoArg(shop, "getPrice"));
+        double rawPrice = numberOrZero(invokeNoArg(shop, "getPrice"));
+        double price = Double.isFinite(rawPrice) ? Math.max(0.0, rawPrice) : 0.0;
         boolean buying = Boolean.TRUE.equals(invokeNoArg(shop, "isBuying"));
         boolean unlimited = Boolean.TRUE.equals(invokeNoArg(shop, "isUnlimited"));
-        int stock = -1;
-        try {
-            stock = (int) numberOrZero(invokeNoArg(shop, "getRemainingStock"));
-        } catch (Throwable ignored) {
-            // On Folia, uncached getRemainingStock() may reject global-region thread access.
-        }
+        int stock = unlimited ? -1 : extractQuickShopStock(shop, buying);
         return new RawShopEntry(
                 null, id, new WorldRef(world.getUID(), world.getName()),
-                loc.getX(), loc.getY(), loc.getZ(),
-                ownerUuid, ownerName, displayName, materialName,
+                loc.getBlockX() + 0.5, loc.getBlockY() + 0.5, loc.getBlockZ() + 0.5,
+                owner.uuid(), owner.name(), displayName, materialName,
                 price, buying, stock, unlimited
         );
     }
@@ -346,25 +418,9 @@ final class ShopsSourceBackend implements Listener {
         registerDynamicEvent(plugin, "com.Acrobot.ChestShop.Events.ShopCreatedEvent", event -> {
             Object signObj = invokeNoArg(event, "getSign");
             if (signObj instanceof Sign sign) {
-                Block block = sign.getBlock();
-                Location loc = block.getLocation();
-                World world = loc.getWorld();
-                if (world != null) {
-                    String id = chestShopId(world.getName(), loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
-                    String[] lines = invokeNoArg(event, "getSignLines") instanceof String[] arr
-                            ? arr : sign.getSide(Side.FRONT).getLines();
-                    String owner = lines.length > 0 && !lines[0].isBlank() ? lines[0].strip() : "Shop";
-                    String priceLine = lines.length > 2 ? lines[2].strip() : "0";
-                    String itemLine = lines.length > 3 && !lines[3].isBlank() ? lines[3].strip() : "Item";
-                    ChestShopPrice parsedPrice = parseChestShopPriceLine(priceLine);
-                    boolean unlimited = isAdminShopOwner(owner);
-                    chestShops.put(id, new ShopSnapshot(
-                            id, "ChestShop", new WorldRef(world.getUID(), world.getName()),
-                            loc.getX() + 0.5, loc.getY() + 0.5, loc.getZ() + 0.5,
-                            owner, itemLine, parsedPrice.price(),
-                            parsedPrice.mode(),
-                            unlimited ? -1 : 1, unlimited
-                    ));
+                String[] lines = invokeNoArg(event, "getSignLines") instanceof String[] arr
+                        ? arr : sign.getSide(Side.FRONT).getLines();
+                if (upsertChestShopFromSign(sign, lines)) {
                     persistChestShopsAsync();
                     triggerRefresh();
                 }
@@ -383,20 +439,65 @@ final class ShopsSourceBackend implements Listener {
                 }
             }
         }, logger);
-        registerDynamicEvent(plugin, "com.Acrobot.ChestShop.Events.TransactionEvent", event -> triggerRefresh(), logger);
+        registerDynamicEvent(plugin, "com.Acrobot.ChestShop.Events.TransactionEvent", event -> {
+            Object signObj = invokeNoArg(event, "getSign");
+            if (signObj instanceof Sign sign) {
+                if (upsertChestShopFromSign(sign, sign.getSide(Side.FRONT).getLines())) {
+                    persistChestShopsAsync();
+                }
+            }
+            triggerRefresh();
+        }, logger);
+    }
+
+    private boolean upsertChestShopFromSign(Sign sign, String[] lines) {
+        Block block = sign.getBlock();
+        Location loc = block.getLocation();
+        World world = loc.getWorld();
+        if (world == null) {
+            return false;
+        }
+        String id = chestShopId(world.getName(), loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+        String rawOwner = lines.length > 0 ? stripColor(lines[0]) : "";
+        String owner = rawOwner.isBlank() ? "Shop" : rawOwner;
+        String priceLine = lines.length > 2 ? stripColor(lines[2]) : "0";
+        String itemLine = sanitizeChestShopItem(lines.length > 3 ? lines[3] : null);
+        ChestShopPrice parsedPrice = parseChestShopPriceLine(priceLine);
+        boolean unlimited = isAdminShopOwner(owner);
+        ShopSnapshot snapshot = new ShopSnapshot(
+                id, "ChestShop", new WorldRef(world.getUID(), world.getName()),
+                loc.getBlockX() + 0.5, loc.getBlockY() + 0.5, loc.getBlockZ() + 0.5,
+                owner, itemLine, parsedPrice.price(),
+                parsedPrice.mode(),
+                -1, unlimited
+        );
+        ShopSnapshot previous = chestShops.put(id, snapshot);
+        return !snapshot.equals(previous);
+    }
+
+    static String sanitizeChestShopItem(@Nullable String rawItemLine) {
+        String clean = stripColor(rawItemLine);
+        if (clean.isBlank()) {
+            return "Item";
+        }
+        clean = CHESTSHOP_ITEM_HASH.matcher(clean).replaceFirst("").strip();
+        return clean.isBlank() ? "Item" : clean;
     }
 
     private void persistChestShopsAsync() {
-        ChestShopStorage store = chestShopStorage;
-        AsyncFileWriter writer = fileWriter;
-        if (store == null) {
+        if (!active) {
             return;
         }
-        Runnable writeTask = () -> {
+        ChestShopStorage store = chestShopStorage;
+        AsyncFileWriter writer = fileWriter;
+        if (store == null || writer == null) {
+            return;
+        }
+        List<ShopSnapshot> snapshot = chestShops.values().stream()
+                .sorted(Comparator.comparing(ShopSnapshot::id))
+                .toList();
+        writer.submitLatest(() -> {
             try {
-                List<ShopSnapshot> snapshot = chestShops.values().stream()
-                        .sorted(Comparator.comparing(ShopSnapshot::id))
-                        .toList();
                 store.save(snapshot);
             } catch (IOException exception) {
                 var ctx = context;
@@ -404,12 +505,7 @@ final class ShopsSourceBackend implements Listener {
                     ctx.environment().logger().log(Level.WARNING, "Could not save chestshops.yaml", exception);
                 }
             }
-        };
-        if (writer != null) {
-            writer.submitLatest(writeTask);
-        } else {
-            writeTask.run();
-        }
+        });
     }
 
     private void triggerRefresh() {
@@ -424,7 +520,11 @@ final class ShopsSourceBackend implements Listener {
     private void registerDynamicEvent(Plugin plugin, String eventClassName,
                                       java.util.function.Consumer<Event> handler, Logger logger) {
         try {
-            Class<? extends Event> eventClass = (Class<? extends Event>) Class.forName(eventClassName);
+            Class<?> rawClass = Class.forName(eventClassName);
+            if (!Event.class.isAssignableFrom(rawClass)) {
+                return;
+            }
+            Class<? extends Event> eventClass = (Class<? extends Event>) rawClass;
             Bukkit.getPluginManager().registerEvent(eventClass, this, EventPriority.MONITOR,
                     (listener, event) -> {
                         if (eventClass.isInstance(event)) {
@@ -438,7 +538,7 @@ final class ShopsSourceBackend implements Listener {
 
     private boolean pruneMissingChestShops() {
         return chestShops.values().removeIf(shop -> {
-            World world = Bukkit.getWorld(shop.world().id());
+            World world = resolveWorld(shop.world());
             if (world == null) {
                 return false;
             }
@@ -458,26 +558,53 @@ final class ShopsSourceBackend implements Listener {
         if (ctx == null) {
             return;
         }
+        Map<World, Map<Long, List<ShopSnapshot>>> grouped = new HashMap<>();
         for (ShopSnapshot shop : List.copyOf(chestShops.values())) {
-            World world = Bukkit.getWorld(shop.world().id());
+            World world = resolveWorld(shop.world());
             if (world == null) {
                 continue;
             }
-            int bx = (int) Math.floor(shop.x());
-            int by = (int) Math.floor(shop.y());
-            int bz = (int) Math.floor(shop.z());
-            ctx.environment().runAtLocation(world, bx >> 4, bz >> 4, () -> {
-                if (!active || !world.isChunkLoaded(bx >> 4, bz >> 4)) {
-                    return;
-                }
-                if (!Tag.ALL_SIGNS.isTagged(world.getBlockAt(bx, by, bz).getType())) {
-                    if (chestShops.remove(shop.id()) != null) {
+            int cx = (int) Math.floor(shop.x()) >> 4;
+            int cz = (int) Math.floor(shop.z()) >> 4;
+            long chunkKey = (((long) cx) << 32) | (cz & 0xffffffffL);
+            grouped.computeIfAbsent(world, ignored -> new HashMap<>())
+                    .computeIfAbsent(chunkKey, ignored -> new ArrayList<>(2))
+                    .add(shop);
+        }
+        for (var worldEntry : grouped.entrySet()) {
+            World world = worldEntry.getKey();
+            for (var chunkEntry : worldEntry.getValue().entrySet()) {
+                long key = chunkEntry.getKey();
+                int cx = (int) (key >> 32);
+                int cz = (int) key;
+                List<ShopSnapshot> batch = List.copyOf(chunkEntry.getValue());
+                ctx.environment().runAtLocation(world, cx, cz, () -> {
+                    if (!active || !world.isChunkLoaded(cx, cz)) {
+                        return;
+                    }
+                    boolean removedAny = false;
+                    for (ShopSnapshot shop : batch) {
+                        int bx = (int) Math.floor(shop.x());
+                        int by = (int) Math.floor(shop.y());
+                        int bz = (int) Math.floor(shop.z());
+                        if (!Tag.ALL_SIGNS.isTagged(world.getBlockAt(bx, by, bz).getType())) {
+                            if (chestShops.remove(shop.id()) != null) {
+                                removedAny = true;
+                            }
+                        }
+                    }
+                    if (removedAny) {
                         persistChestShopsAsync();
                         triggerRefresh();
                     }
-                }
-            });
+                });
+            }
         }
+    }
+
+    private static @Nullable World resolveWorld(WorldRef ref) {
+        World world = Bukkit.getWorld(ref.id());
+        return world != null ? world : Bukkit.getWorld(ref.name());
     }
 
     static String chestShopId(String world, int x, int y, int z) {
@@ -491,31 +618,64 @@ final class ShopsSourceBackend implements Listener {
         if (rawLine == null || rawLine.isBlank()) {
             return new ChestShopPrice(ShopSnapshot.Mode.SELLING, 0.0);
         }
-        String upper = rawLine.strip().toUpperCase(Locale.ROOT);
-        boolean hasB = upper.contains("B");
-        boolean hasS = upper.contains("S");
-        // In ChestShop, "B <price>" means players BUY from the shop (shop is SELLING),
-        // while "S <price>" means players SELL to the shop (shop is BUYING).
-        if (hasS && !hasB) {
-            return new ChestShopPrice(ShopSnapshot.Mode.BUYING, extractFirstNumber(upper));
-        }
-        if (hasB && hasS && upper.contains(":")) {
-            for (String part : upper.split(":")) {
-                if (part.contains("B")) {
-                    return new ChestShopPrice(ShopSnapshot.Mode.SELLING, extractFirstNumber(part));
-                }
+        String clean = stripColor(rawLine);
+        Double buyPrice = null;
+        Double sellPrice = null;
+        for (String segment : clean.split(":")) {
+            Matcher matcher = CHESTSHOP_SEGMENT.matcher(segment);
+            if (!matcher.matches()) {
+                continue;
+            }
+            String flag = matcher.group(1) != null ? matcher.group(1) : matcher.group(4);
+            String amountText = matcher.group(1) != null ? matcher.group(2) : matcher.group(3);
+            double parsedAmount = parseChestShopAmount(amountText);
+            // In ChestShop, "B <price>" means players BUY from the shop (shop is SELLING),
+            // while "S <price>" means players SELL to the shop (shop is BUYING).
+            if (flag.equalsIgnoreCase("B")) {
+                buyPrice = parsedAmount;
+            } else if (flag.equalsIgnoreCase("S")) {
+                sellPrice = parsedAmount;
             }
         }
-        return new ChestShopPrice(ShopSnapshot.Mode.SELLING, extractFirstNumber(upper));
+        if (buyPrice != null) {
+            return new ChestShopPrice(ShopSnapshot.Mode.SELLING, buyPrice);
+        }
+        if (sellPrice != null) {
+            return new ChestShopPrice(ShopSnapshot.Mode.BUYING, sellPrice);
+        }
+        return new ChestShopPrice(ShopSnapshot.Mode.SELLING, extractFirstNumber(clean));
+    }
+
+    private static double parseChestShopAmount(@Nullable String amountText) {
+        if (amountText == null || amountText.isBlank()) {
+            return 0.0;
+        }
+        if (amountText.strip().equalsIgnoreCase("FREE")) {
+            return 0.0;
+        }
+        return extractFirstNumber(amountText);
     }
 
     static boolean isAdminShopOwner(@Nullable String owner) {
-        return owner != null && owner.strip().equalsIgnoreCase("Admin Shop");
+        if (owner == null || owner.isBlank()) {
+            return false;
+        }
+        String clean = stripColor(owner);
+        try {
+            Class<?> signClass = Class.forName("com.Acrobot.ChestShop.Signs.ChestShopSign");
+            Method method = signClass.getMethod("isAdminShop", String.class);
+            Object result = method.invoke(null, clean);
+            if (result instanceof Boolean b) {
+                return b;
+            }
+        } catch (Throwable ignored) {
+        }
+        return clean.equalsIgnoreCase("Admin Shop");
     }
 
     static String formatItemName(@Nullable String displayName, @Nullable String materialName) {
         if (displayName != null && !displayName.isBlank()) {
-            String stripped = displayName.replaceAll("§[0-9a-fk-orxA-FK-ORX]", "").strip();
+            String stripped = stripColor(displayName);
             if (!stripped.isBlank()) {
                 return stripped;
             }
@@ -535,14 +695,33 @@ final class ShopsSourceBackend implements Listener {
     }
 
     static double extractFirstNumber(String raw) {
-        var matcher = java.util.regex.Pattern.compile("([0-9]+(?:\\.[0-9]+)?)").matcher(raw);
+        Matcher matcher = NUMBER_WITH_SUFFIX.matcher(raw);
         if (matcher.find()) {
             try {
-                return Double.parseDouble(matcher.group(1));
+                String digits = matcher.group(1).replace(",", "");
+                double base = Double.parseDouble(digits);
+                String suffix = matcher.group(2);
+                if (suffix != null) {
+                    base *= switch (suffix.toUpperCase(Locale.ROOT)) {
+                        case "K" -> 1_000.0;
+                        case "M" -> 1_000_000.0;
+                        case "B" -> 1_000_000_000.0;
+                        case "T" -> 1_000_000_000_000.0;
+                        default -> 1.0;
+                    };
+                }
+                return Double.isFinite(base) && base >= 0.0 ? base : 0.0;
             } catch (NumberFormatException ignored) {
             }
         }
         return 0.0;
+    }
+
+    private static String stripColor(@Nullable String text) {
+        if (text == null) {
+            return "";
+        }
+        return COLOR_CODES.matcher(text).replaceAll("").strip();
     }
 
     private static boolean detectFolia() {

@@ -90,4 +90,69 @@ class ShopsModuleTest {
         assertEquals(45.5, ShopsSourceBackend.parseChestShopPriceLine("B 45.5 : 10 S").price(), 0.001);
         assertTrue(ShopsSourceBackend.isAdminShopOwner("Admin Shop"));
     }
+
+    @Test
+    void handlesUnknownStockBuyingSpaceQUserOptionalsAndChestShopFormats() throws Exception {
+        // Unknown stock (-1) must NOT be hidden when show-out-of-stock: false and renders as '?'.
+        Files.writeString(tempDir.resolve("config.yaml"), """
+                show-out-of-stock: false
+                """);
+        var settings = ShopsSettings.load(tempDir, STUB_LOC, Set.of());
+        var renderer = new ShopsFrameRenderer(settings);
+        var world = new WorldRef(UUID.randomUUID(), "world");
+        var unknownStockShop = new ShopSnapshot("cs-1", "ChestShop", world, 1, 64, 1,
+                "Alice", "Oak Log", 5.0, ShopSnapshot.Mode.SELLING, -1, false);
+        var emptyShop = new ShopSnapshot("qs-0", "QuickShop", world, 2, 64, 2,
+                "Bob", "Dirt", 1.0, ShopSnapshot.Mode.SELLING, 0, false);
+        var rendered = renderer.render(List.of(unknownStockShop, emptyShop));
+        var points = rendered.get(world).get(ShopsFrameRenderer.LAYER_ID).points();
+        assertEquals(1, points.size());
+        assertTrue(points.values().iterator().next().detailHtml().contains("?"));
+        org.junit.jupiter.api.Assertions.assertSame(rendered, renderer.render(List.of(emptyShop, unknownStockShop)));
+
+        // QuickShop BUYING queries getRemainingSpace(), while failed reflection returns -1 (not 0).
+        Object buyingShop = new Object() {
+            public int getRemainingSpace() { return 18; }
+            public int getRemainingStock() { return 0; }
+        };
+        assertEquals(18, ShopsSourceBackend.extractQuickShopStock(buyingShop, true));
+        assertEquals(0, ShopsSourceBackend.extractQuickShopStock(buyingShop, false));
+        assertEquals(-1, ShopsSourceBackend.extractQuickShopStock(new Object(), true));
+
+        // QuickShop owner resolution handles raw UUID, QUser Optional getters, and avoids toString() leaks.
+        UUID uid = UUID.randomUUID();
+        var fromUuid = ShopsSourceBackend.resolveQuickShopOwner(uid, null);
+        assertEquals(uid, fromUuid.uuid());
+        assertEquals(null, fromUuid.name());
+
+        Object qUser = new Object() {
+            public Optional<String> getUsernameOptional() { return Optional.of("Steve"); }
+            public Optional<UUID> getUniqueIdOptional() { return Optional.of(uid); }
+            @Override public String toString() { return "QUserImpl@deadbeef"; }
+        };
+        var fromQUser = ShopsSourceBackend.resolveQuickShopOwner(qUser, null);
+        assertEquals("Steve", fromQUser.name());
+        assertEquals(uid, fromQUser.uuid());
+
+        Object opaqueOwner = new Object() {
+            @Override public String toString() { return "QUserImpl@should-not-leak"; }
+        };
+        var fromOpaque = ShopsSourceBackend.resolveQuickShopOwner(opaqueOwner, null);
+        assertEquals(null, fromOpaque.name());
+
+        // ChestShop price parsing with magnitude suffixes, commas, and Free.
+        var sell10B = ShopsSourceBackend.parseChestShopPriceLine("S 10B");
+        assertEquals(ShopSnapshot.Mode.BUYING, sell10B.mode());
+        assertEquals(10_000_000_000.0, sell10B.price(), 1.0);
+
+        var buyCommas = ShopsSourceBackend.parseChestShopPriceLine("B 1,250.50");
+        assertEquals(ShopSnapshot.Mode.SELLING, buyCommas.mode());
+        assertEquals(1250.5, buyCommas.price(), 0.001);
+
+        var freeShop = ShopsSourceBackend.parseChestShopPriceLine("B Free");
+        assertEquals(ShopSnapshot.Mode.SELLING, freeShop.mode());
+        assertEquals(0.0, freeShop.price(), 0.001);
+
+        assertEquals("Diamond Sword", ShopsSourceBackend.sanitizeChestShopItem("§bDiamond Sword#4f"));
+    }
 }

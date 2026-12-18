@@ -1,5 +1,6 @@
 package org.misqzy.controlmap.source.shops;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,18 +49,21 @@ public final class ShopsFrameRenderer {
     }
 
     public Map<WorldRef, Map<String, RenderedLayer>> render(List<ShopSnapshot> shops) {
-        if (shops.equals(previous)) {
+        List<ShopSnapshot> ordered = shops.stream()
+                .sorted(Comparator.comparing(ShopSnapshot::id))
+                .toList();
+        if (ordered.equals(previous)) {
             return previousResult;
         }
         Map<WorldRef, Map<String, PointMarkerData>> byWorld = new HashMap<>();
-        for (ShopSnapshot shop : shops) {
+        for (ShopSnapshot shop : ordered) {
             if (settings.isWorldIgnored(shop.world().name())) {
                 continue;
             }
             if (settings.hideUnlimited() && shop.unlimited()) {
                 continue;
             }
-            if (!settings.showOutOfStock() && !shop.unlimited() && shop.stock() <= 0) {
+            if (!settings.showOutOfStock() && !shop.unlimited() && shop.stock() == 0) {
                 continue;
             }
             Map<String, String> values = buildValues(shop, null);
@@ -82,7 +86,7 @@ public final class ShopsFrameRenderer {
         Map<WorldRef, Map<String, RenderedLayer>> result = new HashMap<>();
         byWorld.forEach((world, points) ->
                 result.put(world, Map.of(LAYER_ID, new RenderedLayer(descriptor, Map.of(), points))));
-        previous = List.copyOf(shops);
+        previous = ordered;
         previousResult = Map.copyOf(result);
         return previousResult;
     }
@@ -94,7 +98,7 @@ public final class ShopsFrameRenderer {
                 : settings.modeTranslations().getOrDefault(locale, settings.modeLabels());
         String modeText = modeLabels.getOrDefault(modeKey,
                 shop.mode() == ShopSnapshot.Mode.SELLING ? "Selling" : "Buying");
-        String stockText = shop.unlimited() ? "∞" : Integer.toString(Math.max(0, shop.stock()));
+        String stockText = shop.unlimited() ? "∞" : (shop.stock() < 0 ? "?" : Integer.toString(shop.stock()));
         return Map.ofEntries(
                 Map.entry("id", shop.id()),
                 Map.entry("item", shop.itemName()),

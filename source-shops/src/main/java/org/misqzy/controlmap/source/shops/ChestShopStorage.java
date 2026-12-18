@@ -67,8 +67,12 @@ public final class ChestShopStorage {
                 double price = entry.getDouble("price", 0.0);
                 ShopSnapshot.Mode mode = ShopSnapshot.Mode.valueOf(
                         entry.getString("mode", "SELLING").toUpperCase(Locale.ROOT));
-                int stock = entry.getInt("stock", 1);
+                int stock = entry.getInt("stock", -1);
                 boolean unlimited = entry.getBoolean("unlimited", false);
+                if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                        || !Double.isFinite(price) || price < 0.0) {
+                    throw new IllegalArgumentException("Non-finite coordinates or invalid price");
+                }
                 loaded.add(new ShopSnapshot(id, "ChestShop", new WorldRef(worldUuid, worldName),
                         x, y, z, owner, item, price, mode, stock, unlimited));
             } catch (IllegalArgumentException exception) {
