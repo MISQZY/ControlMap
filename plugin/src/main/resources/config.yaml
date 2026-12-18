@@ -44,6 +44,8 @@ modules:
       enabled: true
     griefprevention:
       enabled: true
+    lands:
+      enabled: true
   maps:
     bluemap:
       enabled: true

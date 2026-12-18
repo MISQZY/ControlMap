@@ -1,0 +1,37 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap layers toolbar dropdown on BlueMap when Lands is active.
+toolbar-button: true
+
+# Land names excluded from overlays (case-insensitive, supports '*' and '?' wildcards).
+ignored-lands: []
+
+# Additional worlds excluded from Lands overlays.
+ignored-worlds: []
+
+# Minimum claimed chunks required for a land to appear (0 shows all).
+min-chunks: 0
+
+layer:
+  name: lands.layer.name
+  hidden-by-default: false
+  sorting: 45
+  render-order: 12
+  depth-test: false
+  height:
+    mode: spawn
+    level: 64
+    offset: 0.25
+  style:
+    # nation, land, or fixed
+    color-source: nation
+    line:
+      color: '#10B981'
+      width: 2
+      opacity: 1.0
+    fill:
+      color: '#10B981'
+      opacity: 0.24
+  marker-label: lands.layer.marker-label
+  popup: lands.layer.popup

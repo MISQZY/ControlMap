@@ -29,6 +29,7 @@ include(
     "source-banners",
     "source-skyblock",
     "source-griefprevention",
+    "source-lands",
     "map-bluemap",
     "map-squaremap",
     "map-pl3xmap",

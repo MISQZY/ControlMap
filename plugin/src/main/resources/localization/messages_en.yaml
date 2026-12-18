@@ -8,6 +8,7 @@ groups:
   poi: POIs
   worldguard: WorldGuard
   griefprevention: GriefPrevention
+  lands: Lands
   skyblock: SkyBlock
   warps: Warps
   shops: Player Shops
@@ -17,6 +18,7 @@ modules:
   poi: POIs
   worldguard: WorldGuard
   griefprevention: GriefPrevention
+  lands: Lands
   skyblock: SkyBlock
   warps: Warps
   shops: Player Shops
@@ -332,3 +334,8 @@ griefprevention:
       name: Admin Claims
       marker-label: 'Admin Claim'
       popup: '<strong>Admin Claim</strong><br>Area: {area} ({width}×{length}){{#subclaims}}<br>Subclaims: {subclaims}{{/subclaims}}<br>World: {world}'
+lands:
+  layer:
+    name: Lands
+    marker-label: '{name}'
+    popup: '<strong>{name}</strong>{{#nation}}<br>Nation: {nation}{{/nation}}<br>Owner: {owner}<br>Members: {members}<br>Chunks: {chunks}{{#balance}}<br>Bank: {balance}{{/balance}}'

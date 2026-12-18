@@ -8,6 +8,7 @@ groups:
   poi: Метки POI
   worldguard: WorldGuard
   griefprevention: GriefPrevention
+  lands: Lands
   skyblock: SkyBlock
   warps: Варпы
   shops: Магазины игроков
@@ -17,6 +18,7 @@ modules:
   poi: Метки POI
   worldguard: WorldGuard
   griefprevention: Приваты (GriefPrevention)
+  lands: Земли (Lands)
   skyblock: Острова (SkyBlock)
   warps: Варпы
   shops: Магазины игроков
@@ -332,3 +334,8 @@ griefprevention:
       name: Админ-приваты
       marker-label: 'Админ-приват'
       popup: '<strong>Админ-приват</strong><br>Площадь: {area} ({width}×{length}){{#subclaims}}<br>Подприватов: {subclaims}{{/subclaims}}<br>Мир: {world}'
+lands:
+  layer:
+    name: Земли (Lands)
+    marker-label: '{name}'
+    popup: '<strong>{name}</strong>{{#nation}}<br>Нация: {nation}{{/nation}}<br>Владелец: {owner}<br>Участники: {members}<br>Чанки: {chunks}{{#balance}}<br>Банк: {balance}{{/balance}}'
