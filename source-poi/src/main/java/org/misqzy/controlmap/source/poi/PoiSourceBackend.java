@@ -25,9 +25,11 @@ import org.misqzy.controlmap.core.model.WorldRef;
 import org.misqzy.controlmap.core.module.CaptureSession;
 import org.misqzy.controlmap.core.module.CapturedData;
 import org.misqzy.controlmap.core.module.DebugInfo;
+import org.misqzy.controlmap.core.module.MarkerTransferCapable;
 import org.misqzy.controlmap.core.module.SourceContext;
 import org.misqzy.controlmap.core.module.SourceRenderResult;
 import org.misqzy.controlmap.core.util.AsyncFileWriter;
+import org.misqzy.controlmap.source.poi.config.PoiJsonCodec;
 import org.misqzy.controlmap.source.poi.config.PoiMarkerStore;
 import org.misqzy.controlmap.source.poi.config.PoiSettings;
 import org.misqzy.controlmap.source.poi.config.PoiStorage;
@@ -147,6 +149,20 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
 
     void requestFullRescan() {
         dirty.set(true);
+    }
+
+    String exportJson() {
+        return PoiJsonCodec.encode(registry.all());
+    }
+
+    MarkerTransferCapable.ImportReport importJson(String json, boolean replaceExisting) {
+        PoiJsonCodec.ParseResult parsed = PoiJsonCodec.decode(json);
+        MarkerTransferCapable.ImportReport report = registry.mergeAll(
+                parsed.markers(), replaceExisting, parsed.invalidEntries());
+        if (report.totalApplied() > 0) {
+            persistAndPublish();
+        }
+        return report;
     }
 
     @Nullable CaptureSession beginCapture(boolean includeMapData, boolean fullDue) {

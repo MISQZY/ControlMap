@@ -40,7 +40,7 @@ toolbar:
   copy-tp: Скопировать /tp
   copied: Скопировано!
 commands:
-  usage: '<fcolor:1>Команды: <fcolor:2>/cm reload<fcolor:1>, <fcolor:2>/cm rescan<fcolor:1>, <fcolor:2>/cm status<fcolor:1>, <fcolor:2>/cm modules<fcolor:1>, <fcolor:2>/cm backup <fcolor:1>и <fcolor:2>/cm debug <имя>'
+  usage: '<fcolor:1>Команды: <fcolor:2>/cm reload<fcolor:1>, <fcolor:2>/cm rescan<fcolor:1>, <fcolor:2>/cm status<fcolor:1>, <fcolor:2>/cm modules<fcolor:1>, <fcolor:2>/cm backup<fcolor:1>, <fcolor:2>/cm export [poi]<fcolor:1>, <fcolor:2>/cm import <файл> [--replace] <fcolor:1>и <fcolor:2>/cm debug <имя>'
   no-permission: '<fcolor:1>Недостаточно прав для этой команды <fcolor:2>ControlMap<fcolor:1>.'
   reload-started: '<fcolor:1>Перезагрузка настроек <fcolor:2>ControlMap<fcolor:1>…'
   reload-in-progress: '<fcolor:1>Перезагрузка настроек <fcolor:2>ControlMap <fcolor:1>уже выполняется.'
@@ -65,6 +65,15 @@ commands:
   backup-list-header: '<fcolor:1>Сохранённые бэкапы <fcolor:2>ControlMap <fcolor:1>(<fcolor:2>{count}<fcolor:1>):'
   backup-list-entry: '<fcolor:1> · <fcolor:2>{name} <fcolor:1>(<fcolor:2>{files}<fcolor:1> файлов, <fcolor:2>{size}<fcolor:1>)'
   backup-list-empty: '<fcolor:1>Бэкапы <fcolor:2>ControlMap <fcolor:1>пока не созданы.'
+  export-usage: '<fcolor:1>Использование: <fcolor:2>/cm export [poi]'
+  export-unavailable: '<fcolor:1>Модуль <fcolor:2>{source} <fcolor:1>не активен или не поддерживает экспорт/импорт JSON.'
+  export-success: '<fcolor:2>ControlMap <fcolor:1>экспортировал <fcolor:2>{source} <fcolor:1>(<fcolor:2>{size}<fcolor:1>) в <fcolor:2>{path}<fcolor:1>.'
+  export-failed: '<fcolor:1>Не удалось экспортировать <fcolor:2>{source}<fcolor:1>. Проверь журнал сервера.'
+  import-usage: '<fcolor:1>Использование: <fcolor:2>/cm import <файл> [--replace]'
+  import-not-found: '<fcolor:1>Файл <fcolor:2>{file} <fcolor:1>не найден в папке <fcolor:2>plugins/ControlMap/exports/<fcolor:1>.'
+  import-invalid-file: '<fcolor:1>Недопустимое имя файла: <fcolor:2>{file}<fcolor:1>. Укажите имя <fcolor:2>.json<fcolor:1>-файла внутри <fcolor:2>exports/<fcolor:1>.'
+  import-success: '<fcolor:2>ControlMap <fcolor:1>импортировал <fcolor:2>{source} <fcolor:1>из <fcolor:2>{file}<fcolor:1>: добавлено <fcolor:2>{imported}<fcolor:1>, заменено <fcolor:2>{replaced}<fcolor:1>, пропущено <fcolor:2>{skipped}<fcolor:1>.'
+  import-failed: '<fcolor:1>Не удалось импортировать <fcolor:2>{file}<fcolor:1>: <fcolor:2>{error}<fcolor:1>.'
 poi:
   commands:
     module-disabled: '<fcolor:1>Модуль <fcolor:2>POI <fcolor:1>отключён в <fcolor:2>config.yaml <fcolor:1>плагина ControlMap.'

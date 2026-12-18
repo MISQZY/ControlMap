@@ -30,7 +30,16 @@ public enum CommandMessage {
     BACKUP_FAILED("backup-failed"),
     BACKUP_LIST_HEADER("backup-list-header"),
     BACKUP_LIST_ENTRY("backup-list-entry"),
-    BACKUP_LIST_EMPTY("backup-list-empty");
+    BACKUP_LIST_EMPTY("backup-list-empty"),
+    EXPORT_USAGE("export-usage"),
+    EXPORT_UNAVAILABLE("export-unavailable"),
+    EXPORT_SUCCESS("export-success"),
+    EXPORT_FAILED("export-failed"),
+    IMPORT_USAGE("import-usage"),
+    IMPORT_NOT_FOUND("import-not-found"),
+    IMPORT_INVALID_FILE("import-invalid-file"),
+    IMPORT_SUCCESS("import-success"),
+    IMPORT_FAILED("import-failed");
 
     private final String key;
 

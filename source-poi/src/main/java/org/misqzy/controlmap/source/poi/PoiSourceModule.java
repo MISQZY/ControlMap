@@ -10,6 +10,7 @@ import org.misqzy.controlmap.core.model.LayerDescriptor;
 import org.misqzy.controlmap.core.module.CaptureSession;
 import org.misqzy.controlmap.core.module.CapturedData;
 import org.misqzy.controlmap.core.module.DebugInfo;
+import org.misqzy.controlmap.core.module.MarkerTransferCapable;
 import org.misqzy.controlmap.core.module.ModuleEnvironment;
 import org.misqzy.controlmap.core.module.SourceContext;
 import org.misqzy.controlmap.core.module.SourceRenderResult;
@@ -19,7 +20,7 @@ import org.misqzy.controlmap.core.module.TerritorySourceModule;
  * Built-in POI Marker Manager source module (integrated from BlueMap-POIControlMap).
  * Works across all connected map platforms without requiring any external territory plugin.
  */
-public final class PoiSourceModule implements TerritorySourceModule {
+public final class PoiSourceModule implements TerritorySourceModule, MarkerTransferCapable {
     public static final String ID = "poi";
 
     private volatile @Nullable PoiSourceBackend backend;
@@ -123,5 +124,23 @@ public final class PoiSourceModule implements TerritorySourceModule {
     public Optional<DebugInfo> inspectDebug(String query) {
         PoiSourceBackend current = backend;
         return current == null ? Optional.empty() : current.inspectDebug(query);
+    }
+
+    @Override
+    public String exportJson() {
+        PoiSourceBackend current = backend;
+        if (current == null || !current.isActive()) {
+            throw new IllegalStateException("POI module is not active");
+        }
+        return current.exportJson();
+    }
+
+    @Override
+    public ImportReport importJson(String json, boolean replaceExisting) {
+        PoiSourceBackend current = backend;
+        if (current == null || !current.isActive()) {
+            throw new IllegalStateException("POI module is not active");
+        }
+        return current.importJson(json, replaceExisting);
     }
 }

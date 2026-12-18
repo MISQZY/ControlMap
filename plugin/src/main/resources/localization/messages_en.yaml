@@ -40,7 +40,7 @@ toolbar:
   copy-tp: Copy /tp command
   copied: Copied!
 commands:
-  usage: '<fcolor:1>Usage: <fcolor:2>/cm reload<fcolor:1>, <fcolor:2>/cm rescan<fcolor:1>, <fcolor:2>/cm status<fcolor:1>, <fcolor:2>/cm modules<fcolor:1>, <fcolor:2>/cm backup <fcolor:1>or <fcolor:2>/cm debug <name>'
+  usage: '<fcolor:1>Usage: <fcolor:2>/cm reload<fcolor:1>, <fcolor:2>/cm rescan<fcolor:1>, <fcolor:2>/cm status<fcolor:1>, <fcolor:2>/cm modules<fcolor:1>, <fcolor:2>/cm backup<fcolor:1>, <fcolor:2>/cm export [poi]<fcolor:1>, <fcolor:2>/cm import <file> [--replace] <fcolor:1>or <fcolor:2>/cm debug <name>'
   no-permission: '<fcolor:1>You do not have permission to use this <fcolor:2>ControlMap <fcolor:1>command.'
   reload-started: '<fcolor:1>Reloading <fcolor:2>ControlMap <fcolor:1>settings…'
   reload-in-progress: '<fcolor:2>ControlMap <fcolor:1>settings are already reloading.'
@@ -65,6 +65,15 @@ commands:
   backup-list-header: '<fcolor:1>Saved <fcolor:2>ControlMap <fcolor:1>backups (<fcolor:2>{count}<fcolor:1>):'
   backup-list-entry: '<fcolor:1> · <fcolor:2>{name} <fcolor:1>(<fcolor:2>{files}<fcolor:1> files, <fcolor:2>{size}<fcolor:1>)'
   backup-list-empty: '<fcolor:1>No <fcolor:2>ControlMap <fcolor:1>backups found yet.'
+  export-usage: '<fcolor:1>Usage: <fcolor:2>/cm export [poi]'
+  export-unavailable: '<fcolor:1>Source module <fcolor:2>{source} <fcolor:1>is not active or does not support JSON export/import.'
+  export-success: '<fcolor:2>ControlMap <fcolor:1>exported <fcolor:2>{source} <fcolor:1>(<fcolor:2>{size}<fcolor:1>) to <fcolor:2>{path}<fcolor:1>.'
+  export-failed: '<fcolor:1>Could not export <fcolor:2>{source}<fcolor:1>. Check the server log.'
+  import-usage: '<fcolor:1>Usage: <fcolor:2>/cm import <file> [--replace]'
+  import-not-found: '<fcolor:1>Export file <fcolor:2>{file} <fcolor:1>was not found in <fcolor:2>plugins/ControlMap/exports/<fcolor:1>.'
+  import-invalid-file: '<fcolor:1>Invalid export file name: <fcolor:2>{file}<fcolor:1>. Use a plain <fcolor:2>.json <fcolor:1>file name inside <fcolor:2>exports/<fcolor:1>.'
+  import-success: '<fcolor:2>ControlMap <fcolor:1>imported <fcolor:2>{source} <fcolor:1>from <fcolor:2>{file}<fcolor:1>: added <fcolor:2>{imported}<fcolor:1>, replaced <fcolor:2>{replaced}<fcolor:1>, skipped <fcolor:2>{skipped}<fcolor:1>.'
+  import-failed: '<fcolor:1>Could not import <fcolor:2>{file}<fcolor:1>: <fcolor:2>{error}<fcolor:1>.'
 poi:
   commands:
     module-disabled: '<fcolor:1>The <fcolor:2>POI <fcolor:1>module is currently disabled in <fcolor:2>ControlMap <fcolor:1>config.yaml.'

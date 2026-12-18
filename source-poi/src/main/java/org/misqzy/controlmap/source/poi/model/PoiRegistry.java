@@ -139,6 +139,30 @@ public final class PoiRegistry {
         return Optional.ofNullable(markers.remove(id.toLowerCase(Locale.ROOT)));
     }
 
+    public synchronized org.misqzy.controlmap.core.module.MarkerTransferCapable.ImportReport mergeAll(
+            Collection<PoiMarker> incoming, boolean replaceExisting, int invalidCount) {
+        int imported = 0;
+        int replaced = 0;
+        int skipped = Math.max(0, invalidCount);
+        for (PoiMarker marker : incoming) {
+            String key = marker.id().toLowerCase(Locale.ROOT);
+            if (markers.containsKey(key)) {
+                if (replaceExisting) {
+                    markers.put(key, marker);
+                    recordObservedId(marker.typeId(), key);
+                    replaced++;
+                } else {
+                    skipped++;
+                }
+            } else {
+                markers.put(key, marker);
+                recordObservedId(marker.typeId(), key);
+                imported++;
+            }
+        }
+        return new org.misqzy.controlmap.core.module.MarkerTransferCapable.ImportReport(imported, replaced, skipped);
+    }
+
     public synchronized boolean refreshOwnerName(UUID ownerUuid, String ownerName) {
         boolean changed = false;
         for (var entry : markers.entrySet()) {

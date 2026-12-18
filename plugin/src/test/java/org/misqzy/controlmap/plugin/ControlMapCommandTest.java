@@ -58,6 +58,14 @@ class ControlMapCommandTest {
                 return List.of(new BackupManager.BackupSummary("manual_20261216-050000",
                         directory.resolve("backups/manual_20261216-050000"), 12, 4096, Instant.now()));
             }
+            @Override public void exportMarkers(CommandSender sender, String sourceId) {
+                sent.add("exported:" + sourceId);
+            }
+            @Override public void importMarkers(CommandSender sender, String fileName, boolean replaceExisting) {
+                sent.add("imported:" + fileName + ":" + replaceExisting);
+            }
+            @Override public List<String> transferableSourceIds() { return List.of("poi"); }
+            @Override public List<String> listExportFiles() { return List.of("poi-20261218.json"); }
         };
 
         var command = new ControlMapCommand(context);
@@ -86,6 +94,18 @@ class ControlMapCommandTest {
         assertEquals("backup-created", sent.getLast());
         command.onCommand(admin, dummy, "cm", new String[]{"backup", "list"});
         assertTrue(sent.getLast().contains("manual_20261216-050000"));
+
+        command.onCommand(admin, dummy, "cm", new String[]{"export"});
+        assertEquals("exported:poi", sent.getLast());
+        command.onCommand(admin, dummy, "cm", new String[]{"import", "poi-20261218.json", "--replace"});
+        assertEquals("imported:poi-20261218.json:true", sent.getLast());
+        assertEquals(List.of("poi"), command.onTabComplete(admin, dummy, "cm", new String[]{"export", ""}));
+        assertEquals(List.of("poi-20261218.json"), command.onTabComplete(admin, dummy, "cm", new String[]{"import", "poi"}));
+        assertEquals(List.of("--replace"), command.onTabComplete(admin, dummy, "cm", new String[]{"import", "poi.json", "--"}));
+        assertEquals("poi-export.json", ControlMapPlugin.normalizeSafeExportFileName("poi-export"));
+        assertEquals(null, ControlMapPlugin.normalizeSafeExportFileName("../evil.json"));
+        assertEquals(null, ControlMapPlugin.normalizeSafeExportFileName("dir/file.json"));
+        assertEquals(null, ControlMapPlugin.normalizeSafeExportFileName("dir\\file.json"));
 
         command.onCommand(admin, dummy, "cm", new String[]{"reload"});
         assertEquals("reloaded", sent.getLast());

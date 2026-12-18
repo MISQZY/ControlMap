@@ -34,9 +34,11 @@ import org.misqzy.controlmap.core.module.ControlMapRegistry;
 import org.misqzy.controlmap.core.module.DebugInfo;
 import org.misqzy.controlmap.core.module.MapPlatformContext;
 import org.misqzy.controlmap.core.module.MapPlatformModule;
+import org.misqzy.controlmap.core.module.MarkerTransferCapable;
 import org.misqzy.controlmap.core.module.ModuleEnvironment;
 import org.misqzy.controlmap.core.module.SourceContext;
 import org.misqzy.controlmap.core.module.TerritorySourceModule;
+import org.misqzy.controlmap.core.util.AtomicFiles;
 import org.misqzy.controlmap.plugin.PluginScheduler.ScheduledTask;
 import org.misqzy.controlmap.plugin.config.CommandMessage;
 import org.misqzy.controlmap.plugin.config.CoreSettings;
@@ -381,6 +383,239 @@ public final class ControlMapPlugin extends JavaPlugin {
             getLogger().log(Level.FINE, "Could not schedule async backup list", exception);
             callback.accept(manager.listBackups());
         }
+    }
+
+    List<String> transferableSourceIds() {
+        return activeSources.stream()
+                .filter(s -> s instanceof MarkerTransferCapable)
+                .map(TerritorySourceModule::id)
+                .sorted()
+                .toList();
+    }
+
+    List<String> listExportFiles() {
+        Path exportsDir = getDataFolder().toPath().resolve("exports");
+        if (!java.nio.file.Files.isDirectory(exportsDir)) {
+            return List.of();
+        }
+        try (var stream = java.nio.file.Files.list(exportsDir)) {
+            return stream
+                    .filter(java.nio.file.Files::isRegularFile)
+                    .map(p -> p.getFileName().toString())
+                    .filter(name -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".json"))
+                    .sorted(Comparator.reverseOrder())
+                    .limit(50)
+                    .toList();
+        } catch (IOException ignored) {
+            return List.of();
+        }
+    }
+
+    static @Nullable String normalizeSafeExportFileName(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.strip();
+        if (trimmed.contains("/") || trimmed.contains("\\") || trimmed.contains("..")
+                || trimmed.startsWith(".") || trimmed.length() > 128) {
+            return null;
+        }
+        String withExt = trimmed.toLowerCase(java.util.Locale.ROOT).endsWith(".json")
+                ? trimmed
+                : trimmed + ".json";
+        if (!withExt.matches("[a-zA-Z0-9._-]+\\.json")) {
+            return null;
+        }
+        return withExt;
+    }
+
+    void exportMarkers(CommandSender sender, String rawSourceId) {
+        CoreSettings current = settings;
+        PluginScheduler activeScheduler = scheduler;
+        if (current == null) {
+            return;
+        }
+        String sourceId = rawSourceId.strip().toLowerCase(java.util.Locale.ROOT);
+        MarkerTransferCapable capable = findTransferableSource(sourceId);
+        if (capable == null) {
+            sendCommandOutput(sender, current.commandMessages().get(CommandMessage.EXPORT_UNAVAILABLE)
+                    .replace("{source}", ControlMapCommand.escapeTags(sourceId)));
+            return;
+        }
+        String json;
+        try {
+            json = capable.exportJson();
+        } catch (RuntimeException exception) {
+            getLogger().log(Level.WARNING, "Could not serialize markers for source " + sourceId, exception);
+            sendCommandOutput(sender, current.commandMessages().get(CommandMessage.EXPORT_FAILED)
+                    .replace("{source}", ControlMapCommand.escapeTags(sourceId)));
+            return;
+        }
+
+        String stamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+                .withZone(java.time.ZoneOffset.UTC)
+                .format(java.time.Instant.now());
+        String fileName = sourceId + "-" + stamp + ".json";
+        Path target = getDataFolder().toPath().resolve("exports").resolve(fileName);
+        long bytes = json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+
+        Runnable writeTask = () -> {
+            IOException failure = null;
+            try {
+                AtomicFiles.writeString(target, json, false);
+            } catch (IOException exception) {
+                failure = exception;
+            }
+            IOException finalFailure = failure;
+            Runnable reply = () -> {
+                if (!isEnabled()) {
+                    return;
+                }
+                CoreSettings latest = settings;
+                if (latest == null) {
+                    return;
+                }
+                if (finalFailure != null) {
+                    getLogger().log(Level.WARNING, "Could not write export file " + target, finalFailure);
+                    sendCommandOutput(sender, latest.commandMessages().get(CommandMessage.EXPORT_FAILED)
+                            .replace("{source}", ControlMapCommand.escapeTags(sourceId)));
+                } else {
+                    sendCommandOutput(sender, latest.commandMessages().get(CommandMessage.EXPORT_SUCCESS)
+                            .replace("{source}", ControlMapCommand.escapeTags(sourceId))
+                            .replace("{size}", formatBytes(bytes))
+                            .replace("{path}", ControlMapCommand.escapeTags("exports/" + fileName)));
+                }
+            };
+            if (activeScheduler != null) {
+                try {
+                    activeScheduler.runGlobal(reply);
+                } catch (RuntimeException ignored) {
+                }
+            } else {
+                reply.run();
+            }
+        };
+
+        if (activeScheduler != null) {
+            activeScheduler.runAsync(writeTask);
+        } else {
+            writeTask.run();
+        }
+    }
+
+    void importMarkers(CommandSender sender, String rawFileName, boolean replaceExisting) {
+        CoreSettings current = settings;
+        PluginScheduler activeScheduler = scheduler;
+        if (current == null) {
+            return;
+        }
+        String fileName = normalizeSafeExportFileName(rawFileName);
+        if (fileName == null) {
+            sendCommandOutput(sender, current.commandMessages().get(CommandMessage.IMPORT_INVALID_FILE)
+                    .replace("{file}", ControlMapCommand.escapeTags(rawFileName)));
+            return;
+        }
+        String sourceId = "poi";
+        if (findTransferableSource(sourceId) == null) {
+            sendCommandOutput(sender, current.commandMessages().get(CommandMessage.EXPORT_UNAVAILABLE)
+                    .replace("{source}", sourceId));
+            return;
+        }
+        Path exportsDir = getDataFolder().toPath().resolve("exports").toAbsolutePath().normalize();
+        Path file = exportsDir.resolve(fileName).normalize();
+        if (!file.startsWith(exportsDir)) {
+            sendCommandOutput(sender, current.commandMessages().get(CommandMessage.IMPORT_INVALID_FILE)
+                    .replace("{file}", ControlMapCommand.escapeTags(rawFileName)));
+            return;
+        }
+
+        Runnable readTask = () -> {
+            if (!java.nio.file.Files.isRegularFile(file)) {
+                deliverGlobal(activeScheduler, () -> {
+                    CoreSettings latest = settings;
+                    if (latest != null) {
+                        sendCommandOutput(sender, latest.commandMessages().get(CommandMessage.IMPORT_NOT_FOUND)
+                                .replace("{file}", ControlMapCommand.escapeTags(fileName)));
+                    }
+                });
+                return;
+            }
+            String json;
+            try {
+                json = java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8);
+            } catch (IOException exception) {
+                getLogger().log(Level.WARNING, "Could not read export file " + file, exception);
+                deliverGlobal(activeScheduler, () -> {
+                    CoreSettings latest = settings;
+                    if (latest != null) {
+                        sendCommandOutput(sender, latest.commandMessages().get(CommandMessage.IMPORT_FAILED)
+                                .replace("{file}", ControlMapCommand.escapeTags(fileName))
+                                .replace("{error}", ControlMapCommand.escapeTags(
+                                        exception.getMessage() != null ? exception.getMessage() : "I/O error")));
+                    }
+                });
+                return;
+            }
+            deliverGlobal(activeScheduler, () -> {
+                CoreSettings latest = settings;
+                if (latest == null) {
+                    return;
+                }
+                MarkerTransferCapable capable = findTransferableSource(sourceId);
+                if (capable == null) {
+                    sendCommandOutput(sender, latest.commandMessages().get(CommandMessage.EXPORT_UNAVAILABLE)
+                            .replace("{source}", sourceId));
+                    return;
+                }
+                try {
+                    MarkerTransferCapable.ImportReport report = capable.importJson(json, replaceExisting);
+                    sendCommandOutput(sender, latest.commandMessages().get(CommandMessage.IMPORT_SUCCESS)
+                            .replace("{source}", sourceId)
+                            .replace("{file}", ControlMapCommand.escapeTags(fileName))
+                            .replace("{imported}", Integer.toString(report.imported()))
+                            .replace("{replaced}", Integer.toString(report.replaced()))
+                            .replace("{skipped}", Integer.toString(report.skipped())));
+                } catch (IllegalArgumentException | IllegalStateException exception) {
+                    sendCommandOutput(sender, latest.commandMessages().get(CommandMessage.IMPORT_FAILED)
+                            .replace("{file}", ControlMapCommand.escapeTags(fileName))
+                            .replace("{error}", ControlMapCommand.escapeTags(
+                                    exception.getMessage() != null ? exception.getMessage() : "invalid JSON")));
+                }
+            });
+        };
+
+        if (activeScheduler != null) {
+            activeScheduler.runAsync(readTask);
+        } else {
+            readTask.run();
+        }
+    }
+
+    private void deliverGlobal(@Nullable PluginScheduler activeScheduler, Runnable task) {
+        if (!isEnabled()) {
+            return;
+        }
+        if (activeScheduler != null) {
+            try {
+                activeScheduler.runGlobal(() -> {
+                    if (isEnabled()) {
+                        task.run();
+                    }
+                });
+            } catch (RuntimeException ignored) {
+            }
+        } else {
+            task.run();
+        }
+    }
+
+    private @Nullable MarkerTransferCapable findTransferableSource(String sourceId) {
+        for (TerritorySourceModule source : activeSources) {
+            if (source.id().equalsIgnoreCase(sourceId) && source instanceof MarkerTransferCapable capable) {
+                return capable;
+            }
+        }
+        return null;
     }
 
     private void sendCommandOutput(CommandSender sender, String message) {

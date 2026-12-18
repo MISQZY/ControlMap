@@ -98,6 +98,28 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
                     context.send(sender, CommandMessage.USAGE);
                 }
             }
+            case "export" -> {
+                if (!sender.hasPermission(BACKUP_PERMISSION)) {
+                    context.send(sender, CommandMessage.NO_PERMISSION);
+                } else if (args.length == 1) {
+                    context.exportMarkers(sender, "poi");
+                } else if (args.length == 2) {
+                    context.exportMarkers(sender, args[1]);
+                } else {
+                    context.send(sender, CommandMessage.EXPORT_USAGE);
+                }
+            }
+            case "import" -> {
+                if (!sender.hasPermission(BACKUP_PERMISSION)) {
+                    context.send(sender, CommandMessage.NO_PERMISSION);
+                } else if (args.length == 2) {
+                    context.importMarkers(sender, args[1], false);
+                } else if (args.length == 3 && args[2].equalsIgnoreCase("--replace")) {
+                    context.importMarkers(sender, args[1], true);
+                } else {
+                    context.send(sender, CommandMessage.IMPORT_USAGE);
+                }
+            }
             default -> {
                 if (hasAnyPermission(sender)) {
                     context.send(sender, CommandMessage.USAGE);
@@ -122,14 +144,14 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            return List.of("reload", "rescan", "status", "modules", "debug", "backup").stream()
+            return List.of("reload", "rescan", "status", "modules", "debug", "backup", "export", "import").stream()
                     .filter(action -> action.startsWith(prefix))
                     .filter(action -> sender.hasPermission(switch (action) {
                         case "reload" -> RELOAD_PERMISSION;
                         case "rescan" -> RESCAN_PERMISSION;
                         case "modules" -> MODULES_PERMISSION;
                         case "debug" -> DEBUG_PERMISSION;
-                        case "backup" -> BACKUP_PERMISSION;
+                        case "backup", "export", "import" -> BACKUP_PERMISSION;
                         default -> STATUS_PERMISSION;
                     }))
                     .toList();
@@ -139,6 +161,22 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
             return List.of("create", "list").stream()
                     .filter(sub -> sub.startsWith(prefix))
                     .toList();
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("export") && sender.hasPermission(BACKUP_PERMISSION)) {
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return context.transferableSourceIds().stream()
+                    .filter(id -> id.toLowerCase(Locale.ROOT).startsWith(prefix))
+                    .toList();
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("import") && sender.hasPermission(BACKUP_PERMISSION)) {
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return context.listExportFiles().stream()
+                    .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                    .toList();
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("import") && sender.hasPermission(BACKUP_PERMISSION)) {
+            String prefix = args[2].toLowerCase(Locale.ROOT);
+            return "--replace".startsWith(prefix) ? List.of("--replace") : List.of();
         }
         if (args.length >= 2 && args[0].equalsIgnoreCase("debug") && sender.hasPermission(DEBUG_PERMISSION)) {
             String joined = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).toLowerCase(Locale.ROOT);
@@ -275,6 +313,18 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
         default void listBackupsAsync(java.util.function.Consumer<List<BackupManager.BackupSummary>> callback) {
             callback.accept(listBackups());
         }
+
+        default void exportMarkers(CommandSender sender, String sourceId) {}
+
+        default void importMarkers(CommandSender sender, String fileName, boolean replaceExisting) {}
+
+        default List<String> transferableSourceIds() {
+            return List.of();
+        }
+
+        default List<String> listExportFiles() {
+            return List.of();
+        }
     }
 
     private record PluginControlContext(ControlMapPlugin plugin) implements ControlContext {
@@ -358,6 +408,26 @@ final class ControlMapCommand implements CommandExecutor, TabCompleter {
         @Override
         public void listBackupsAsync(java.util.function.Consumer<List<BackupManager.BackupSummary>> callback) {
             plugin.listBackupsAsync(callback);
+        }
+
+        @Override
+        public void exportMarkers(CommandSender sender, String sourceId) {
+            plugin.exportMarkers(sender, sourceId);
+        }
+
+        @Override
+        public void importMarkers(CommandSender sender, String fileName, boolean replaceExisting) {
+            plugin.importMarkers(sender, fileName, replaceExisting);
+        }
+
+        @Override
+        public List<String> transferableSourceIds() {
+            return plugin.transferableSourceIds();
+        }
+
+        @Override
+        public List<String> listExportFiles() {
+            return plugin.listExportFiles();
         }
     }
 }
