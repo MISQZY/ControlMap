@@ -1,124 +1,179 @@
-# ControlMap
+<div align="center">
+  <img src="https://img.shields.io/badge/Bukkit-1.20.5%2B-orange?style=for-the-badge" alt="Bukkit">
+  <img src="https://img.shields.io/badge/Paper-1.20.5%2B-2196F3?style=for-the-badge" alt="Paper">
+  <img src="https://img.shields.io/badge/Purpur-1.20.5%2B-9C27B0?style=for-the-badge" alt="Purpur">
+  <img src="https://img.shields.io/badge/Folia-Supported-4CAF50?style=for-the-badge" alt="Folia">
+  <img src="https://img.shields.io/badge/Java-21%2B-ED8B00?style=for-the-badge" alt="Java 21">
 
-Модульный плагин для **Paper / Bukkit / Folia 1.20.5+**, объединяющий источники территорий и пользовательских POI-меток с популярными веб-картами через единое независимое ядро.
+  <h1>ControlMap – Every Territory &amp; Marker Under Your Control!</h1>
 
-## Архитектура модулей
+  <img src="https://img.shields.io/badge/BlueMap-Supported-00A8E8?style=flat-square" alt="BlueMap">
+  <img src="https://img.shields.io/badge/squaremap-Supported-2ECC71?style=flat-square" alt="squaremap">
+  <img src="https://img.shields.io/badge/Pl3xMap_v3-Supported-9B59B6?style=flat-square" alt="Pl3xMap v3">
+  <img src="https://img.shields.io/badge/Dynmap-Supported-E67E22?style=flat-square" alt="Dynmap">
+  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License">
+</div>
 
-| Gradle-модуль | Роль |
+## Что такое ControlMap?
+
+**ControlMap** — это модульный плагин для **Bukkit, Paper, Purpur и Folia**, который объединяет все территории, приваты, варпы, магазины, острова и пользовательские POI-метки в единый независимый движок и публикует их на **любые подключённые веб-карты одновременно**.
+
+Чистые настройки по умолчанию для быстрого старта, глубокая кастомизация слоёв, иконок, шаблонов popup и локализаций — для крупных серверов.
+
+### Почему ControlMap вместо обычных аддонов?
+
+| Возможность | ControlMap | Типичный аддон для карт |
+|---|:---:|:---:|
+| Единое ядро для BlueMap, squaremap, Pl3xMap v3 и Dynmap одновременно | ✅ | ❌ (отдельный плагин на карту) |
+| Порционный сбор снимков с бюджетом на тик — без просадок TPS | ✅ | ❌ |
+| Асинхронная обработка геометрии (JTS, разбиение отверстий) и рендер | ✅ | ⚠️ (часто на main thread) |
+| Полная поддержка **Folia** (`RegionScheduler` / `GlobalRegionScheduler`) | ✅ | ❌ |
+| Нативный **Dialog UI** (Minecraft 1.21.6+) для `/poi` с fallback на чат | ✅ | ❌ |
+| Живое переключение языка, поиск с перелётом и фильтры слоёв в BlueMap | ✅ | ❌ |
+| Автобэкапы и восстановление повреждённых конфигов и баз YAML | ✅ | ❌ |
+| Откат при ошибке `/cm reload` — сервер никогда не теряет рабочие слои | ✅ | ❌ |
+| Модульная архитектура SPI + публичный `ControlMapAPI` | ✅ | ⚠️ (редко) |
+| Открытый исходный код (MIT) и полностью бесплатный | ✅ | ⚠️ |
+
+### Требования
+
+На сервере требуется **Java 21** или выше.
+
+| Платформа | Поддерживаемые версии |
 |---|---|
-| `:core` | Независимое ядро: геометрия (`PlotGeometry`, `Footprint`, разбиение отверстий), универсальная модель кадра (`RenderFrame`), шаблонизатор popup-карточек и SPI-контракты `TerritorySourceModule` / `MapPlatformModule` (+ `ControlMapAPI`). |
-| `:source-towny` | Модуль источника **Towny**: порционный сбор городов/наций/участков, интеграции войн (`SiegeWar`, `FlagWar`, `EventWar`), PlaceholderAPI (`%controlmap_*%`) и иконки по уровням городов (`TownLevel`). |
-| `:source-poi` | Встроенный модуль пользовательских POI-меток: настраиваемые типы, права (включая per-action), лимиты, кулдауны, описания (`/poi desc`), пагинация списка, опциональные цены через Vault, нативный **Dialog UI** (Minecraft 1.21.6+ Paper/Folia) с fallback на чат-команды и команда `/poi`. |
-| `:source-worldguard` | Модуль регионов **WorldGuard**: кубические и полигональные регионы, фильтрация по именам и флагам (включая унаследованные), кастомные флаги `controlmap-hidden`/`controlmap-color`/`controlmap-label`, иконки центров регионов (`center-icon`), 3D-высота `minY..maxY`, локализация флагов и автообновление при `/rg`. |
-| `:source-warps` | Модуль публичных **варпов** (`EssentialsX`, `HuskHomes`, `CMI`): автоопределение провайдера, фильтрация по wildcard и автообновление при `/setwarp`/`/delwarp`. |
-| `:source-shops` | Модуль **магазинов игроков** (`QuickShop-Hikari`, `ChestShop`): товар, цена, покупка/продажа, остаток, владелец и живой поиск по товарам на карте. |
-| `:source-banners` | Встроенный ванильный модуль **баннеров и табличек** (без сторонних плагинов): переименованные баннеры, ПКМ картой по баннеру и таблички `[map]`/`[controlmap]` с автоочисткой при разрушении. |
-| `:source-skyblock` | Модуль островов **SkyBlock** (`SuperiorSkyblock2`, `BentoBox` — BSkyBlock/AcidIsland/OneBlock): полигоны границ островов, иконка центра, владелец, участники, уровень и ценность. |
-| `:map-bluemap` | Адаптер **BlueMap**: 2D/3D-маркеры, POI, веб-контролы JS/CSS, выпадашка отключения отдельных модулей, встроенный **поиск по маркерам с перелётом камеры** и динамическая смена языка в браузере. |
-| `:map-squaremap` | Адаптер **squaremap**: слои `SimpleLayerProvider`, полигоны с отверстиями, якоря иконок через `IconRegistry` и popup-подсказки. |
-| `:map-pl3xmap` | Адаптер **Pl3xMap v3**: слои `SimpleLayer`, полигоны с отверстиями, якоря `Icon` и автоперерегистрация после `/pl3xmap reload`. |
-| `:map-dynmap` | Адаптер **Dynmap**: `MarkerAPI`, `MarkerSet`, `AreaMarker` (с поддержкой отверстий и высоты), точечные маркеры и пользовательские иконки. |
-| `:plugin` | Хост-плагин `ControlMapPlugin`, автообнаружение модулей (`ServiceLoader` + `ControlMapAPI`), движок обновлений `ControlMapEngine`, команда `/controlmap` (`/cm`) и сборка единого fat JAR. |
+| **Bukkit / Paper / Purpur** | 1.20.5 – Latest |
+| **Folia** | 1.20.5 – Latest |
 
-## Установка
+### Файлы конфигурации (`plugins/ControlMap/`)
 
-1. Убедитесь, что на сервере установлены **Paper / Bukkit / Folia 1.20.5+** (Java 21+) и хотя бы один плагин веб-карты (**BlueMap**, **squaremap**, **Pl3xMap** или **Dynmap**) и/или источник данных (**Towny**, **WorldGuard**, **EssentialsX/HuskHomes/CMI**, **QuickShop-Hikari/ChestShop**, **SuperiorSkyblock2/BentoBox**; встроенные модули **POI** и **Map Banners** работают без внешних зависимостей).
-2. Поместите `ControlMap-<version>.jar` в папку `plugins/`.
-3. Запустите сервер — плагин создаст конфигурацию в `plugins/ControlMap/` и автоматически активирует модули, для которых найдены соответствующие плагины.
+| Файл | Назначение |
+|---|---|
+| `config.yaml` | Интервалы обновления, бюджет тика, локаль, бэкапы, включение модулей |
+| `integrations.yaml` | Интеграция форматирования сообщений через **FlectonePulse** |
+| `localization/messages_*.yaml` | Тексты команд, названия слоёв/групп и HTML-шаблоны popup (`en`, `ru`) |
+| `modules/towny/config.yaml` и `layers.yaml` | Фильтры Towny, войны, стили слоёв и иконки `TownLevel` |
+| `modules/poi/config.yaml`, `poi-types.yaml`, `pois.yaml` | Типы POI, права, лимиты, цены Vault, Dialog UI и база меток |
+| `modules/worldguard/config.yaml` | Фильтры регионов, скрытые флаги, кастомные флаги и слои WorldGuard |
+| `modules/warps/config.yaml` | Фильтры варпов (`ignored-warps`) и стиль маркеров |
+| `modules/shops/config.yaml` | Фильтры наличия (`show-out-of-stock`, `hide-unlimited`) и стиль магазинов |
+| `modules/banners/config.yaml` и `banners.yaml` | Настройки ванильных баннеров, табличек `[map]` и лимитов |
+| `modules/skyblock/config.yaml` | Границы островов, иконка центра и лимит списка участников |
 
-> **Локализация на картах**: **BlueMap** поддерживает живое переключение языка прямо в браузере (включая названия слоёв, групп, popup и POI). **squaremap**, **Pl3xMap** и **Dynmap** отображают язык, заданный в `locale` файла `plugins/ControlMap/config.yaml`.
+## 🗺️ Один снимок — четыре веб-карты
 
-## Конфигурация
+Движок `ControlMapEngine` собирает данные один раз в универсальный `RenderFrame` и публикует сразу на все активные карты:
 
-После первого запуска в `plugins/ControlMap/` создаются:
+| Платформа | Возможности |
+|---|---|
+| 🌐 **BlueMap** | 2D-полигоны с отверстиями, 3D-экструзия, POI-маркеры, веб-панель слоёв, поиск с перелётом камеры и живая смена языка в браузере |
+| 🟩 **squaremap** | Слои `SimpleLayerProvider`, полигоны с отверстиями, иконки через `IconRegistry`, экранированные tooltip/popup |
+| 🟪 **Pl3xMap v3** | Слои `SimpleLayer`, полигоны с отверстиями, иконки и автоперерегистрация после `/pl3xmap reload` |
+| 🟧 **Dynmap** | `MarkerSet`, `AreaMarker` с JTS-разбиением отверстий, 3D-диапазон `Y` и пользовательские иконки |
 
-- `config.yaml` — интервалы обновления (`refresh-ticks`, `full-rescan-ticks`), бюджет сбора на тик (`snapshot-entries-per-tick`, `snapshot-budget-millis`), `locale`, `ignored-worlds` и включение/отключение отдельных модулей (`modules.sources.*`, `modules.maps.*`).
-- `integrations.yaml` — настройки отправки форматированных сообщений через **FlectonePulse**.
-- `localization/messages_en.yaml`, `localization/messages_ru.yaml` — все сообщения команд, названия слоёв/групп и шаблоны popup.
-- `modules/towny/config.yaml` и `modules/towny/layers.yaml` — фильтры Towny (`ignored-towns`, `min-town-blocks`, `min-residents`), замены в названиях, интеграции войн и стили слоёв + `town-levels` иконки.
-- `modules/poi/config.yaml`, `modules/poi/poi-types.yaml`, `modules/poi/pois.yaml` — лимиты, кулдаун, типы POI-меток и хранилище созданных меток.
-- `modules/worldguard/config.yaml` — игнорируемые регионы/миры, скрываемые технические флаги (`hidden-flags`) и слои WorldGuard (например, общие регионы и `pvp-zones` с `required-flags: { pvp: allow }`).
-- `modules/warps/config.yaml` — фильтры варпов (`ignored-warps`) и стиль иконки/попапа (`EssentialsX`, `HuskHomes`, `CMI`).
-- `modules/shops/config.yaml` — фильтры магазинов (`show-out-of-stock`, `hide-unlimited`) и стиль маркеров (`QuickShop-Hikari`, `ChestShop`).
-- `modules/banners/config.yaml` и `banners.yaml` — настройки ванильных баннеров, тегов табличек (`[map]`, `[controlmap]`) и лимитов на игрока.
-- `modules/skyblock/config.yaml` — стиль полигонов островов, иконки центра и лимит списка участников (`SuperiorSkyblock2`, `BentoBox`).
+> **Локализация на картах**: **BlueMap** переключает язык слоёв, групп, popup и POI прямо в браузере на лету. **squaremap**, **Pl3xMap** и **Dynmap** используют `locale` из `config.yaml`.
 
-## Команды и права
+## 📍 Встроенные POI и нативный Dialog UI (1.21.6+)
+
+Модуль `:source-poi` работает без сторонних зависимостей:
+- Настраиваемые типы меток, множественные иконки, per-action права, лимиты, кулдауны и описания (`/poi desc`).
+- Опциональная оплата создания и переноса через **Vault** (`cost-create`, `cost-move`) с откатом при ошибке.
+- Интерактивное меню **Minecraft Dialog API** (Paper/Folia 1.21.6+) с MiniMessage-оформлением, многострочными полями, режимом `dialogs.mode: command` для прокси и автоматическим fallback на чат-команды для старых клиентов.
+
+## 🚩 Ванильные баннеры и таблички `[map]`
+
+Модуль `:source-banners` не требует сторонних плагинов:
+- Переименованные на наковальне баннеры и ПКМ картой по баннеру создают/удаляют маркеры.
+- Таблички с `[map]` или `[controlmap]` в первой строке автоматически появляются на карте.
+- Автоочистка маркеров при разрушении, взрыве, сгорании, сдвиге поршнем, опадании листвы и падении опорного блока (полностью безопасно для Folia).
+
+## 🔍 Умная панель управления и поиск в BlueMap
+
+- Выпадающее меню слоёв прямо в панели BlueMap: включение и отключение целых модулей одним кликом с сохранением состояния в `localStorage`.
+- Живой поиск по городам, регионам, POI, варпам, магазинам и островам с плавным перелётом камеры и автоматическим включением скрытого слоя.
+- Группировка слоёв с локализованными заголовками в боковом меню.
+
+## 🎮 Команды и права
 
 ### Управление плагином (`/cm`, `/controlmap`)
-- `/cm reload` (`controlmap.reload`) — перезагрузить конфиги и модули (с автоматическим откатом при ошибке в конфиге).
-- `/cm rescan` (`controlmap.rescan`) — запустить полную сверку всех источников.
-- `/cm status` (`controlmap.status`) — показать метрики последнего снимка и последнюю ошибку (если была).
-- `/cm modules` (`controlmap.modules`) — показать активные источники и подключённые карты.
-- `/cm debug <имя>` (`controlmap.debug`) — инспекция объекта из любого активного источника (город Towny, ID POI, `мир:регион` WorldGuard, варп, магазин, баннер или остров SkyBlock).
-- `controlmap.admin` — зонтичное право, включающее все 5 подкоманд `/cm` (по умолчанию `op`).
+
+| Команда | Право | Описание |
+|---|---|---|
+| `/cm reload` | `controlmap.reload` | Перезагрузить конфиги и модули с автоматическим откатом при ошибке |
+| `/cm rescan` | `controlmap.rescan` | Запустить полную сверку всех источников |
+| `/cm status` | `controlmap.status` | Показать метрики последнего снимка (capture / process / publish) |
+| `/cm modules` | `controlmap.modules` | Показать активные модули источников и веб-карт |
+| `/cm debug <имя>` | `controlmap.debug` | Инспекция сущности из любого активного источника |
+| `/cm backup [create\|list]` | `controlmap.backup` | Создать резервную копию конфигов/данных или посмотреть список бэкапов |
+
+Зонтичное право: `controlmap.admin` (включает все 6 подкоманд, по умолчанию `op`).
 
 ### Пользовательские POI (`/poi`, `/poicontrolmap`)
-- `/poi` / `/poi menu [id]` / `/poi gui [id]` — открыть интерактивный **Dialog UI** (Paper/Folia 1.21.6+) для создания, редактирования, локализации, переноса и удаления меток; на серверах/клиентах без Dialog API автоматически выполняется fallback на текстовые команды. Для прокси-связок (BungeeCord / старые версии Velocity), фильтрующих custom-click пакеты, в `modules/poi/config.yaml` доступен режим `dialogs.mode: command` (полностью поверх стандартных команд `/poi`).
-- `/poi text` — показать текстовые команды управления.
-- `/poi create <тип> [icon:<id>] [имя]`
-- `/poi move <id> [x y z [мир]]` / `/poi movehere <id>`
-- `/poi rename <id> <имя>` / `/poi desc <id> <текст|clear>` / `/poi locale <id> <локаль|default> <имя|clear>`
-- `/poi icon <id> <иконка>` / `/poi delete <id>`
-- `/poi list [тип] [owner:<ник>] [стр]` / `/poi info <id>` / `/poi types` / `/poi tp <id>`
-- Основные права POI: `controlmap.poi.admin`, `controlmap.poi.type.<тип>` (или `controlmap.poi.type.*`), `controlmap.poi.manage.others`, `controlmap.poi.bypass.limit`, `controlmap.poi.bypass.cooldown`, `controlmap.poi.bypass.cost`, `controlmap.poi.tp`.
-- Права Map Banners: `controlmap.banners.place` (по умолчанию `true`), `controlmap.banners.sign` (по умолчанию `true`), `controlmap.banners.bypass.limit` (`op`).
 
-## Плейсхолдеры PlaceholderAPI (модуль Towny)
+`/poi` · `/poi menu [id]` · `/poi text` · `/poi create <тип> [icon:<id>] [имя]` · `/poi move <id> [x y z [мир]]` · `/poi movehere <id>` · `/poi rename <id> [имя]` · `/poi desc <id> [текст|clear]` · `/poi locale <id> <локаль> [имя|clear]` · `/poi icon <id> <иконка>` · `/poi delete <id>` · `/poi list [тип] [owner:<ник>] [стр]` · `/poi info <id>` · `/poi types` · `/poi tp <id>`
 
-При включённом `placeholderapi.enabled: true` в `modules/towny/config.yaml` доступны:
+Основные права: `controlmap.poi.admin`, `controlmap.poi.type.<тип>` (`controlmap.poi.type.*`), `controlmap.poi.manage.others`, `controlmap.poi.bypass.limit`, `controlmap.poi.bypass.cooldown`, `controlmap.poi.bypass.cost`, `controlmap.poi.tp`.
 
-| Плейсхолдер | Описание |
+Права Map Banners: `controlmap.banners.place` (`true`), `controlmap.banners.sign` (`true`), `controlmap.banners.bypass.limit` (`op`).
+
+## 🧩 Плейсхолдеры PlaceholderAPI (Towny)
+
+При `placeholderapi.enabled: true` в `modules/towny/config.yaml`:
+
+`%controlmap_town%` · `%controlmap_nation%` · `%controlmap_mayor%` · `%controlmap_king%` · `%controlmap_resident_count%` · `%controlmap_claimed_plots%` · `%controlmap_enemies_count%` · `%controlmap_at_war%` · `%controlmap_town_level%` · `%controlmap_town_type%`
+
+## 🤝 Интеграции с плагинами
+
+| Плагин | Что добавляет |
 |---|---|
-| `%controlmap_town%` | Название города игрока |
-| `%controlmap_nation%` | Название нации |
-| `%controlmap_mayor%` | Мэр города |
-| `%controlmap_king%` | Король нации |
-| `%controlmap_resident_count%` | Количество жителей |
-| `%controlmap_claimed_plots%` | Количество занятых участков |
-| `%controlmap_enemies_count%` | Количество врагов нации |
-| `%controlmap_at_war%` | Идёт ли война (`true`/`false`) |
-| `%controlmap_town_level%` | Номер уровня города (`TownLevel`) |
-| `%controlmap_town_type%` | Название типа/размера города (`City`, `Town` и т.д.) |
+| 🏰 **Towny** (+ **SiegeWar**, **FlagWar**, **EventWar**) | Города, нации, участки, статусы войн и иконки по `TownLevel` |
+| 🛡️ **WorldGuard** | Кубические и полигональные регионы, кастомные флаги `controlmap-*`, слои по флагам |
+| 🧭 **EssentialsX** / **HuskHomes** / **CMI** | Публичные серверные варпы с автообновлением и фильтрацией кросс-серверных/скрытых варпов |
+| 🛒 **QuickShop-Hikari** / **QuickShop** / **ChestShop** | Магазины игроков: товар, цена, покупка/продажа, остаток и владелец |
+| 🏝️ **SuperiorSkyblock2** / **BentoBox** | Полигоны границ островов, иконка центра, участники, уровень и ценность |
+| 💰 **Vault** | Опциональная оплата создания и переноса POI-меток |
+| 💬 **FlectonePulse** | Форматирование чат-сообщений с тегами `<fcolor:*>` и пер-игроковой локализацией |
+| 🧩 **PlaceholderAPI** | Плейсхолдеры `%controlmap_*%` для чата, TAB и скорбордов |
 
-## Обновление с TownyControlMap 0.2.0
+## ⚙️ Расширение через `ControlMapAPI`
 
-Версия `1.0.0` представляет собой полный переезд на модульную платформу **ControlMap** со следующими несовместимыми изменениями:
-
-1. **Имя плагина и JAR**: удалите старый `BlueMap-TownyControlMap-*.jar` из `plugins/`, чтобы не запускать два плагина параллельно.
-2. **Каталог конфигурации**: плагин использует `plugins/ControlMap/`, а настройки Towny перенесены в `plugins/ControlMap/modules/towny/config.yaml` и `layers.yaml`.
-3. **Команды и права**: `/tcm` заменён на `/cm` (`/controlmap`), права `townycontrolmap.*` → `controlmap.*`.
-4. **PlaceholderAPI**: префикс `%townycontrolmap_*%` заменён на `%controlmap_*%`.
-
-## Расширение через `ControlMapAPI`
-
-Сторонние плагины могут подключать собственные источники территорий (`TerritorySourceModule`) или веб-карты (`MapPlatformModule`):
+Сторонние плагины могут регистрировать собственные источники (`TerritorySourceModule`) или платформы карт (`MapPlatformModule`):
 
 ```java
 ControlMapAPI.registry().ifPresent(registry ->
         registry.registerSource("my-source", MyTerritorySourceModule::new));
 ```
 
-Модуль `:core` можно опубликовать локально для разработки аддонов:
+Локальная публикация `:core` для разработки аддонов:
 
 ```bash
 ./gradlew :core:publishToMavenLocal
 ```
 
-## Локальная разработка
+## 🔄 Обновление с TownyControlMap 0.2.0
 
-Требования: **JDK 21** (целевой байткод — **Java 21**).
+Версия `1.0.0` — полный переход на модульную архитектуру **ControlMap**:
+1. Удалите старый `BlueMap-TownyControlMap-*.jar` из `plugins/`.
+2. Новый каталог конфигурации: `plugins/ControlMap/` (настройки Towny лежат в `modules/towny/`).
+3. Команды и права: `/tcm` → `/cm` (`/controlmap`), `townycontrolmap.*` → `controlmap.*`.
+4. Плейсхолдеры: `%townycontrolmap_*%` → `%controlmap_*%`.
+
+## 🛠️ Локальная сборка
+
+Требуется **JDK 21** (целевой байткод — Java 21):
 
 ```bash
-# Запуск всех тестов по всем 13 модулям
+# Запуск всех тестов по всем модулям
 ./gradlew test
 
-# Сборка плагина (единый fat JAR)
+# Сборка единого fat JAR (plugin/build/libs/ControlMap-<version>.jar)
 ./gradlew shadowJar
 ```
 
-Готовый JAR: `plugin/build/libs/ControlMap-<version>.jar`.
+## 🙏 Благодарности и технологии
 
-## Лицензия
+- 📐 **[LocationTech JTS](https://github.com/locationtech/jts)** — разбиение полигонов с отверстиями (релокирована в JAR, см. `META-INF/LICENSE-jts.txt`)
+- 🗺️ **[BlueMap](https://github.com/BlueMap-Minecraft/BlueMap)**, **[squaremap](https://github.com/jpenilla/squaremap)**, **[Pl3xMap](https://github.com/BillyGalbreath/Pl3xMap)**, **[Dynmap](https://github.com/webbukkit/dynmap)** — API веб-карт
+- 💬 **[FlectonePulse](https://github.com/Flectone/FlectonePulse)** — интеграция форматирования и вдохновение для документации
+- ☕ **[PaperMC](https://papermc.io/)** — современный Bukkit / Paper / Folia API
 
-Проект распространяется по лицензии [MIT](LICENSE). В состав плагина включена релокированная библиотека LocationTech JTS (см. `META-INF/LICENSE-jts.txt` внутри JAR).
+Распространяется по лицензии [MIT](LICENSE).
