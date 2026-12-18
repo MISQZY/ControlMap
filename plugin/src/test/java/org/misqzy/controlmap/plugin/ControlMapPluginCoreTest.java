@@ -39,7 +39,8 @@ class ControlMapPluginCoreTest {
         var registry = new ControlMapRegistry();
         registry.discoverServices(getClass().getClassLoader());
 
-        assertEquals(Set.of("towny", "poi", "worldguard", "warps", "shops", "banners", "skyblock", "griefprevention", "lands", "husktowns"),
+        assertEquals(Set.of("towny", "poi", "worldguard", "warps", "shops", "banners", "skyblock",
+                        "griefprevention", "lands", "husktowns", "factions"),
                 registry.sourceFactories().keySet());
         assertEquals(Set.of("bluemap", "squaremap", "pl3xmap", "dynmap"), registry.mapPlatformFactories().keySet());
     }

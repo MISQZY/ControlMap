@@ -48,6 +48,8 @@ modules:
       enabled: true
     husktowns:
       enabled: true
+    factions:
+      enabled: true
   maps:
     bluemap:
       enabled: true

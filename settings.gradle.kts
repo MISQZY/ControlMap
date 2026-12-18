@@ -31,6 +31,7 @@ include(
     "source-griefprevention",
     "source-lands",
     "source-husktowns",
+    "source-factions",
     "map-bluemap",
     "map-squaremap",
     "map-pl3xmap",

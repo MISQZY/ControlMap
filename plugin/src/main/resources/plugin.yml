@@ -5,7 +5,7 @@ api-version: '1.20.5'
 folia-supported: true
 authors: [MISQZY]
 website: https://github.com/MISQZY/ControlMap
-softdepend: [Towny, WorldGuard, GriefPrevention, Lands, HuskTowns, BlueMap, squaremap, Pl3xMap, dynmap, PlaceholderAPI, FlectonePulse, SiegeWar, FlagWar, EventWar, Vault, Essentials, HuskHomes, CMI, QuickShop-Hikari, QuickShop, ChestShop, SuperiorSkyblock2, BentoBox]
+softdepend: [Towny, WorldGuard, GriefPrevention, Lands, HuskTowns, Factions, BlueMap, squaremap, Pl3xMap, dynmap, PlaceholderAPI, FlectonePulse, SiegeWar, FlagWar, EventWar, Vault, Essentials, HuskHomes, CMI, QuickShop-Hikari, QuickShop, ChestShop, SuperiorSkyblock2, BentoBox]
 description: Modular territory and POI overlay engine supporting multiple map platforms and data sources.
 commands:
   controlmap:

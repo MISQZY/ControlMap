@@ -1,0 +1,43 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap layers toolbar dropdown on BlueMap when Factions is active.
+toolbar-button: true
+
+# Faction tags excluded from overlays (case-insensitive, supports '*' and '?' wildcards).
+ignored-factions: []
+
+# Additional worlds excluded from Factions overlays.
+ignored-worlds: []
+
+# Show SafeZone and WarZone claims.
+show-safezone: true
+show-warzone: true
+
+# Minimum claimed chunks required for a player faction to appear (0 shows all).
+min-chunks: 0
+
+layer:
+  name: factions.layer.name
+  hidden-by-default: false
+  sorting: 47
+  render-order: 14
+  depth-test: false
+  height:
+    mode: spawn
+    level: 64
+    offset: 0.25
+  style:
+    # faction or fixed
+    color-source: faction
+    safezone-color: '#F59E0B'
+    warzone-color: '#DC2626'
+    line:
+      color: '#EF4444'
+      width: 2
+      opacity: 1.0
+    fill:
+      color: '#EF4444'
+      opacity: 0.24
+  marker-label: factions.layer.marker-label
+  popup: factions.layer.popup

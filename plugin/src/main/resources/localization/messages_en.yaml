@@ -10,6 +10,7 @@ groups:
   griefprevention: GriefPrevention
   lands: Lands
   husktowns: HuskTowns
+  factions: Factions
   skyblock: SkyBlock
   warps: Warps
   shops: Player Shops
@@ -21,6 +22,7 @@ modules:
   griefprevention: GriefPrevention
   lands: Lands
   husktowns: HuskTowns
+  factions: Factions
   skyblock: SkyBlock
   warps: Warps
   shops: Player Shops
@@ -346,3 +348,8 @@ husktowns:
     name: HuskTowns
     marker-label: '{name}'
     popup: '<strong>{name}</strong>{{#bio}}<br>{bio}{{/bio}}<br>Mayor: {mayor}<br>Level: {level} · Members: {members}<br>Chunks: {chunks}{{#money}}<br>Treasury: {money}{{/money}}'
+factions:
+  layer:
+    name: Factions
+    marker-label: '{tag}'
+    popup: '<strong>{tag}</strong>{{#description}}<br>{description}{{/description}}{{#leader}}<br>Leader: {leader}{{/leader}}{{#members}}<br>Members: {members} · Power: {power}/{power-max}{{/members}}<br>Claims: {chunks}'
