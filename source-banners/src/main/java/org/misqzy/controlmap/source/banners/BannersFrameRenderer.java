@@ -1,5 +1,6 @@
 package org.misqzy.controlmap.source.banners;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,11 +57,14 @@ public final class BannersFrameRenderer {
     }
 
     public Map<WorldRef, Map<String, RenderedLayer>> render(List<BannerMarker> markers) {
-        if (markers.equals(previous)) {
+        List<BannerMarker> ordered = markers.stream()
+                .sorted(Comparator.comparing(BannerMarker::id))
+                .toList();
+        if (ordered.equals(previous)) {
             return previousResult;
         }
         Map<WorldRef, Map<String, PointMarkerData>> byWorld = new HashMap<>();
-        for (BannerMarker marker : markers) {
+        for (BannerMarker marker : ordered) {
             if (settings.isWorldIgnored(marker.world().name())) {
                 continue;
             }
@@ -84,7 +88,7 @@ public final class BannersFrameRenderer {
         Map<WorldRef, Map<String, RenderedLayer>> result = new HashMap<>();
         byWorld.forEach((world, points) ->
                 result.put(world, Map.of(LAYER_ID, new RenderedLayer(descriptor, Map.of(), points))));
-        previous = List.copyOf(markers);
+        previous = ordered;
         previousResult = Map.copyOf(result);
         return previousResult;
     }

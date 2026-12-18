@@ -69,5 +69,35 @@ class BannersModuleTest {
         assertNotNull(signPoint);
         assertEquals("Trading Post", signPoint.label());
         assertTrue(signPoint.detailHtml().contains("Open 24/7"));
+
+        // Renderer cache must hit regardless of marker iteration order.
+        var renderedReversed = renderer.render(List.of(sign, banner));
+        org.junit.jupiter.api.Assertions.assertSame(rendered, renderedReversed);
+        assertFalse(settings.matchesSignTag(null));
+    }
+
+    @Test
+    void sanitizesBlankSignTagsInvalidIconPathsAndExtremeDimensions() throws Exception {
+        java.nio.file.Files.writeString(tempDir.resolve("config.yaml"), """
+                config-version: 1
+                signs:
+                  tags:
+                    - "   "
+                    - ""
+                layer:
+                  banner-icon:
+                    path: "../escape.png"
+                    width: 9999
+                    height: -5
+                  sign-icon:
+                    path: "control-map/banners/sign.png?bad=1"
+                """);
+        var settings = BannersSettings.load(tempDir, STUB_LOC, Set.of());
+        assertTrue(settings.matchesSignTag("[map]"));
+        assertTrue(settings.matchesSignTag("[controlmap]"));
+        assertEquals("control-map/banners/banner.png", settings.bannerIconPath());
+        assertEquals("control-map/banners/sign.png", settings.signIconPath());
+        assertEquals(512, settings.bannerWidth());
+        assertEquals(0, settings.bannerHeight());
     }
 }

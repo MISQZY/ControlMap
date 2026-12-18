@@ -1,8 +1,10 @@
 package org.misqzy.controlmap.source.banners;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -59,15 +61,13 @@ public record BannersSettings(
         return ignoredWorlds.contains(worldName.toLowerCase(Locale.ROOT));
     }
 
-    public boolean matchesSignTag(@NullableLine String firstLine) {
+    public boolean matchesSignTag(@Nullable String firstLine) {
         if (firstLine == null || firstLine.isBlank()) {
             return false;
         }
         String normalized = firstLine.strip().toLowerCase(Locale.ROOT);
         return signTags.contains(normalized);
     }
-
-    @interface NullableLine {}
 
     public static BannersSettings load(Path moduleDirectory, LocalizationBundle localization, Set<String> globalIgnoredWorlds)
             throws IOException, InvalidConfigurationException {
@@ -93,15 +93,14 @@ public record BannersSettings(
         boolean signsEnabled = yaml.getBoolean("signs.enabled", true);
         Set<String> signTags = new HashSet<>();
         List<String> rawTags = yaml.getStringList("signs.tags");
-        if (rawTags.isEmpty()) {
+        for (String tag : rawTags) {
+            if (tag != null && !tag.isBlank()) {
+                signTags.add(tag.strip().toLowerCase(Locale.ROOT));
+            }
+        }
+        if (signTags.isEmpty()) {
             signTags.add("[map]");
             signTags.add("[controlmap]");
-        } else {
-            for (String tag : rawTags) {
-                if (tag != null && !tag.isBlank()) {
-                    signTags.add(tag.strip().toLowerCase(Locale.ROOT));
-                }
-            }
         }
         int maxPerPlayer = yaml.getInt("max-per-player", 20);
         var ignoredWorlds = new HashSet<String>();
@@ -127,29 +126,65 @@ public record BannersSettings(
         String popup = resolveLocalized(yaml, "layer.popup", "banners.layer.popup", localization, DEFAULT_POPUP);
         Map<String, String> popupTranslations = localization.translations(popupKey);
 
-        double minDist = Math.max(0.0, yaml.getDouble("layer.distance.min", 0.0));
-        double maxDist = Math.max(0.0, yaml.getDouble("layer.distance.max", 0.0));
+        double rawMinDist = yaml.getDouble("layer.distance.min", 0.0);
+        double rawMaxDist = yaml.getDouble("layer.distance.max", 0.0);
+        double minDist = Double.isFinite(rawMinDist) ? Math.max(0.0, rawMinDist) : 0.0;
+        double maxDist = Double.isFinite(rawMaxDist) ? Math.max(0.0, rawMaxDist) : 0.0;
+
+        String bannerIconPath = normalizeIconPath(
+                yaml.getString("layer.banner-icon.path", "control-map/banners/banner.png"),
+                "control-map/banners/banner.png");
+        String signIconPath = normalizeIconPath(
+                yaml.getString("layer.sign-icon.path", "control-map/banners/sign.png"),
+                "control-map/banners/sign.png");
 
         return new BannersSettings(
                 toolbarButton, bannersEnabled, requireCustomBannerName, signsEnabled,
                 Set.copyOf(signTags), maxPerPlayer, Set.copyOf(ignoredWorlds),
                 layerName, layerTranslations, hidden, sorting, renderOrder,
                 markerLabel, labelTranslations, popup, popupTranslations, minDist, maxDist,
-                yaml.getString("layer.banner-icon.path", "control-map/banners/banner.png"),
+                bannerIconPath,
                 yaml.getInt("layer.banner-icon.anchor-x", 12),
                 yaml.getInt("layer.banner-icon.anchor-y", 24),
-                yaml.getInt("layer.banner-icon.width", 24),
-                yaml.getInt("layer.banner-icon.height", 24),
-                yaml.getString("layer.sign-icon.path", "control-map/banners/sign.png"),
+                clampIconDimension(yaml.getInt("layer.banner-icon.width", 24)),
+                clampIconDimension(yaml.getInt("layer.banner-icon.height", 24)),
+                signIconPath,
                 yaml.getInt("layer.sign-icon.anchor-x", 12),
                 yaml.getInt("layer.sign-icon.anchor-y", 24),
-                yaml.getInt("layer.sign-icon.width", 24),
-                yaml.getInt("layer.sign-icon.height", 24),
+                clampIconDimension(yaml.getInt("layer.sign-icon.width", 24)),
+                clampIconDimension(yaml.getInt("layer.sign-icon.height", 24)),
                 localization.section("banners.kinds"),
                 localization.sectionTranslations("banners.kinds"),
                 localization.section("banners.colors"),
                 localization.sectionTranslations("banners.colors")
         );
+    }
+
+    private static int clampIconDimension(int value) {
+        return Math.max(0, Math.min(512, value));
+    }
+
+    static String normalizeIconPath(@Nullable String rawPath, String fallback) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return fallback;
+        }
+        String normalized = rawPath.strip().replace('\\', '/');
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
+        }
+        try {
+            URI uri = URI.create(normalized);
+            String path = uri.getPath();
+            if (uri.isAbsolute() || uri.getRawAuthority() != null
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || path == null || path.isBlank()
+                    || path.startsWith("/") || Arrays.asList(path.split("/")).contains("..")) {
+                return fallback;
+            }
+        } catch (IllegalArgumentException ignored) {
+            return fallback;
+        }
+        return normalized;
     }
 
     private static String resolveLocalized(YamlConfiguration yaml, String path, String defaultKey,
