@@ -1,0 +1,88 @@
+package org.misqzy.controlmap.source.poi;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.misqzy.controlmap.source.poi.config.PoiStorage;
+import org.misqzy.controlmap.source.poi.model.PoiIcon;
+import org.misqzy.controlmap.source.poi.model.PoiMarker;
+import org.misqzy.controlmap.source.poi.model.PoiRegistry;
+import org.misqzy.controlmap.source.poi.model.PoiType;
+
+class PoiRegistryAndStorageTest {
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void enforcesLimitsUpdatesMarkersAndPersistsToYaml() throws Exception {
+        var statueType = new PoiType(
+                "statue", "controlmap.poi.type.statue", Map.of(), Set.of(), Set.of(),
+                "Statue", Map.of("ru", "Статуя"),
+                Map.of(
+                        "default", new PoiIcon("default", "control-map/poi/statue.png", 16, 32, 32, 32),
+                        "golden", new PoiIcon("golden", "control-map/poi/statue-gold.png", 16, 32, 32, 32)
+                ),
+                "default", "Statues", Map.of("ru", "Статуи"), false, 50,
+                0, 0, 1, "<strong>{name}</strong>", Map.of()
+        );
+
+        UUID owner = UUID.randomUUID();
+        UUID world = UUID.randomUUID();
+        var registry = new PoiRegistry();
+
+        var first = registry.tryCreate(statueType, owner, "Alex", world, "world", 10, 64, 20, "Hero", "golden", false);
+        assertTrue(first.isPresent());
+        assertEquals("statue-1", first.get().id());
+        assertEquals("golden", first.get().iconId());
+
+        // Second marker hits maxPerPlayer = 1 unless bypassLimit = true.
+        assertTrue(registry.tryCreate(statueType, owner, "Alex", world, "world", 15, 64, 25, null, null, false).isEmpty());
+        assertTrue(registry.tryCreate(statueType, owner, "Alex", world, "world", 15, 64, 25, null, null, true).isPresent());
+
+        registry.setLocale("statue-1", "ru", "Герой");
+        registry.move("statue-1", world, "world", 100.5, 70.0, -50.25);
+
+        var storage = new PoiStorage(tempDir);
+        storage.save(registry.all());
+
+        List<PoiMarker> reloaded = storage.load();
+        assertEquals(2, reloaded.size());
+        PoiMarker loadedFirst = reloaded.stream().filter(m -> m.id().equals("statue-1")).findFirst().orElseThrow();
+        assertEquals("Hero", loadedFirst.customName());
+        assertEquals("Герой", loadedFirst.locales().get("ru"));
+        assertEquals(100.5, loadedFirst.x());
+        assertEquals("golden", loadedFirst.iconId());
+        assertFalse(registry.delete("statue-2").isEmpty());
+
+        // Malformed entry in pois.yaml is skipped without crashing startup.
+        java.nio.file.Files.writeString(tempDir.resolve("pois.yaml"), """
+                pois:
+                  bad-1:
+                    type: statue
+                    owner-uuid: not-a-uuid
+                    world-uuid: also-bad
+                  good-1:
+                    type: statue
+                    owner-uuid: %s
+                    owner-name: Alex
+                    world-uuid: %s
+                    world-name: world
+                    x: 1.0
+                    y: 64.0
+                    z: 2.0
+                    icon: default
+                """.formatted(owner, world));
+        List<PoiMarker> resilient = storage.load();
+        assertEquals(1, resilient.size());
+        assertEquals("good-1", resilient.getFirst().id());
+    }
+}

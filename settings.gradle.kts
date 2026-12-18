@@ -15,4 +15,18 @@ pluginManagement {
 
 rootProject.name = providers.gradleProperty("project_name").get()
 
-include("core", "plugin")
+include(
+    "core",
+    "source-towny",
+    "source-poi",
+    "source-worldguard",
+    "source-warps",
+    "source-shops",
+    "source-banners",
+    "source-skyblock",
+    "map-bluemap",
+    "map-squaremap",
+    "map-pl3xmap",
+    "map-dynmap",
+    "plugin"
+)

@@ -1,0 +1,73 @@
+package org.misqzy.controlmap.source.banners;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import org.bukkit.Material;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.misqzy.controlmap.core.model.WorldRef;
+import org.misqzy.controlmap.core.module.LocalizationBundle;
+
+class BannersModuleTest {
+    @TempDir
+    Path tempDir;
+
+    private static final LocalizationBundle STUB_LOC = new LocalizationBundle() {
+        @Override public String activeLocale() { return "en"; }
+        @Override public Optional<String> findText(String key) { return Optional.empty(); }
+        @Override public String text(String key, String fallback) { return fallback; }
+        @Override public Map<String, String> translations(String key) { return Map.of(); }
+        @Override public Map<String, String> section(String path) { return Map.of(); }
+        @Override public Map<String, Map<String, String>> sectionTranslations(String path) { return Map.of(); }
+    };
+
+    @Test
+    void persistsAndRendersBannersAndMapSigns() throws Exception {
+        var settings = BannersSettings.load(tempDir, STUB_LOC, Set.of());
+        assertEquals(12, settings.bannerAnchorX());
+        assertEquals(24, settings.bannerAnchorY());
+        assertTrue(settings.matchesSignTag("[MAP]"));
+        assertTrue(settings.matchesSignTag(" [controlmap] "));
+        assertFalse(settings.matchesSignTag("hello"));
+        assertEquals("light_blue", BannersSourceBackend.extractBannerColor(Material.LIGHT_BLUE_WALL_BANNER));
+
+        var world = new WorldRef(UUID.randomUUID(), "earth.v2");
+        UUID owner = UUID.randomUUID();
+        var banner = new BannerMarker(BannerMarker.blockId("earth.v2", 10, 64, -5),
+                BannerMarker.Kind.BANNER, world, 10, 64, -5, "North Harbor", null, "red", owner, "Steve");
+        var sign = new BannerMarker(BannerMarker.blockId("earth.v2", 20, 65, 12),
+                BannerMarker.Kind.SIGN, world, 20, 65, 12, "Trading Post", "Open 24/7", null, owner, "Steve");
+        assertEquals("earth_v2_10_64_-5", banner.id());
+
+        var storage = new BannerStorage(tempDir, null);
+        storage.save(List.of(banner, sign));
+        List<BannerMarker> reloaded = storage.load();
+        assertEquals(2, reloaded.size());
+
+        var renderer = new BannersFrameRenderer(settings);
+        var rendered = renderer.render(reloaded);
+        var layer = rendered.get(world).get(BannersFrameRenderer.LAYER_ID);
+        assertNotNull(layer);
+        assertEquals(2, layer.points().size());
+
+        var bannerPoint = layer.points().get(banner.id() + "." + BannersFrameRenderer.BANNER_ICON_KEY + ".0");
+        assertNotNull(bannerPoint);
+        assertEquals("North Harbor", bannerPoint.label());
+        assertTrue(bannerPoint.detailHtml().contains("red"));
+
+        var signPoint = layer.points().get(sign.id() + "." + BannersFrameRenderer.SIGN_ICON_KEY + ".0");
+        assertNotNull(signPoint);
+        assertEquals("Trading Post", signPoint.label());
+        assertTrue(signPoint.detailHtml().contains("Open 24/7"));
+    }
+}

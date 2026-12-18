@@ -1,0 +1,46 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap layers toolbar dropdown on BlueMap when Map Banners is active.
+toolbar-button: true
+
+# Automatically add markers when players place a renamed banner or right-click a banner with a Map.
+banners:
+  enabled: true
+  require-custom-name: true
+
+# Automatically add markers when players place a sign starting with one of the tags below.
+signs:
+  enabled: true
+  tags:
+  - '[map]'
+  - '[controlmap]'
+
+# Maximum banner/sign markers per player (-1 disables limit). Bypass with controlmap.banners.bypass.limit.
+max-per-player: 20
+
+# Additional worlds excluded from banner/sign markers.
+ignored-worlds: []
+
+layer:
+  name: banners.layer.name
+  hidden-by-default: false
+  sorting: 80
+  render-order: 90
+  marker-label: banners.layer.marker-label
+  popup: banners.layer.popup
+  distance:
+    min: 0
+    max: 0
+  banner-icon:
+    path: 'control-map/banners/banner.png'
+    anchor-x: 12
+    anchor-y: 24
+    width: 24
+    height: 24
+  sign-icon:
+    path: 'control-map/banners/sign.png'
+    anchor-x: 12
+    anchor-y: 24
+    width: 24
+    height: 24

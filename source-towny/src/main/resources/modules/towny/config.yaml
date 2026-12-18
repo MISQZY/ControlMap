@@ -1,0 +1,33 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Towns excluded from all map layers (case-insensitive).
+ignored-towns: []
+# Minimum claimed town blocks and residents required to show a town on the map (0 or -1 disables).
+min-town-blocks: 0
+min-residents: 0
+
+# Optional PlaceholderAPI expansion (%controlmap_*% placeholders).
+placeholderapi:
+  enabled: true
+
+# Optional war plugin integrations.
+siegewar:
+  enabled: true
+towny-war:
+  # Covers optional Towny war addons such as FlagWar and EventWar.
+  enabled: true
+
+# Literal, case-sensitive replacements applied in order to town names on the map.
+# Set replacements: [] to display original Towny town names.
+town-names:
+  replacements:
+    - from: "_"
+      to: " "
+
+# Literal, case-sensitive replacements applied in order to nation names and enemy lists on the map.
+# Set replacements: [] to display original Towny nation names.
+nation-names:
+  replacements:
+    - from: "_"
+      to: " "

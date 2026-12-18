@@ -1,0 +1,32 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap layers toolbar dropdown on BlueMap when Player Shops is active.
+toolbar-button: true
+
+# Additional worlds excluded from shop markers.
+ignored-worlds: []
+
+# Show shops whose remaining stock is 0 (false hides empty shops).
+show-out-of-stock: true
+
+# Hide admin / unlimited shops.
+hide-unlimited: false
+
+# Supported providers (auto-detected if installed): QuickShop (QuickShop-Hikari), ChestShop.
+layer:
+  name: shops.layer.name
+  hidden-by-default: false
+  sorting: 75
+  render-order: 85
+  marker-label: shops.layer.marker-label
+  popup: shops.layer.popup
+  distance:
+    min: 0
+    max: 0
+  icon:
+    path: 'control-map/shops/shop.png'
+    anchor-x: 12
+    anchor-y: 24
+    width: 24
+    height: 24

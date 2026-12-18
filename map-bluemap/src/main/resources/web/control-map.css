@@ -1,0 +1,257 @@
+.control-bar > .control-map-toggle-button,
+.control-bar > .control-map-search-button {
+    appearance: none;
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 2em;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--theme-bg);
+    color: var(--theme-fg);
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.control-map-icon {
+    display: block;
+    width: 1.05em;
+    height: 1.05em;
+}
+
+.control-map-toggle-button[aria-expanded="true"],
+.control-map-search-button[aria-expanded="true"] {
+    box-shadow: inset 0 -2px var(--theme-fg);
+}
+
+.control-map-toggle-button[data-has-hidden="true"]::after {
+    content: "";
+    position: absolute;
+    top: 0.28em;
+    right: 0.28em;
+    width: 0.36em;
+    height: 0.36em;
+    border-radius: 50%;
+    background: var(--theme-switch-button-on, var(--theme-fg));
+}
+
+.control-bar > .control-map-toggle-button:hover:not(:disabled),
+.control-bar > .control-map-search-button:hover:not(:disabled) {
+    background: var(--theme-bg-hover);
+}
+
+.control-map-toggle-button:focus-visible,
+.control-map-search-button:focus-visible,
+.control-map-module-row:focus-visible,
+.control-map-layers-footer:focus-visible,
+.control-map-search-item:focus-visible,
+.control-map-search-input:focus-visible {
+    outline: 2px solid var(--theme-fg);
+    outline-offset: -2px;
+}
+
+.control-map-toggle-button:disabled {
+    color: var(--theme-fg-light);
+    opacity: 0.55;
+    cursor: default;
+}
+
+.control-map-layer-heading {
+    margin: 0.85em 0 0.35em;
+    color: var(--theme-fg);
+    font-weight: 600;
+}
+
+.control-map-layers-panel,
+.control-map-search-panel {
+    position: fixed;
+    top: 3.2em;
+    left: 50%;
+    z-index: 1000;
+    background: var(--theme-bg);
+    color: var(--theme-fg);
+    border: 1px solid var(--theme-bg-light, var(--theme-fg-light));
+    border-radius: 4px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+    padding: 0.45em;
+    box-sizing: border-box;
+    pointer-events: auto;
+}
+
+.control-map-layers-panel {
+    width: min(17em, calc(100vw - 1.5em));
+}
+
+.control-map-search-panel {
+    width: min(22em, calc(100vw - 1.5em));
+}
+
+.control-map-layers-header {
+    padding: 0.25em 0.45em 0.45em;
+    font-size: 0.85em;
+    font-weight: 600;
+    color: var(--theme-fg-light);
+    border-bottom: 1px solid var(--theme-bg-light, rgba(128, 128, 128, 0.25));
+    margin-bottom: 0.3em;
+}
+
+.control-map-layers-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15em;
+    max-height: calc(100dvh - 6.5em);
+    overflow-y: auto;
+}
+
+.control-map-module-row {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75em;
+    width: 100%;
+    padding: 0.4em 0.5em;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--theme-fg);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.control-map-module-row:hover {
+    background: var(--theme-bg-hover);
+}
+
+.control-map-module-row[aria-checked="false"] .control-map-module-name {
+    color: var(--theme-fg-light);
+    opacity: 0.65;
+}
+
+.control-map-module-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.control-map-module-switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 2.1em;
+    height: 1.15em;
+    border-radius: 999px;
+    border: 1px solid var(--theme-fg-light);
+    background: transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.control-map-module-switch::after {
+    content: "";
+    position: absolute;
+    top: 0.13em;
+    left: 0.14em;
+    width: 0.75em;
+    height: 0.75em;
+    border-radius: 50%;
+    background: var(--theme-fg-light);
+    transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.control-map-module-row[aria-checked="true"] .control-map-module-switch {
+    border-color: var(--theme-switch-button-on, var(--theme-fg));
+    background: var(--theme-switch-button-on, var(--theme-bg-light));
+}
+
+.control-map-module-row[aria-checked="true"] .control-map-module-switch::after {
+    transform: translateX(0.92em);
+    background: var(--theme-fg);
+}
+
+.control-map-layers-footer {
+    appearance: none;
+    display: block;
+    width: 100%;
+    margin-top: 0.35em;
+    padding: 0.38em 0.5em;
+    border: 0;
+    border-top: 1px solid var(--theme-bg-light, rgba(128, 128, 128, 0.25));
+    border-radius: 0 0 3px 3px;
+    background: transparent;
+    color: var(--theme-fg-light);
+    font: inherit;
+    font-size: 0.85em;
+    text-align: center;
+    cursor: pointer;
+}
+
+.control-map-layers-footer:hover {
+    background: var(--theme-bg-hover);
+    color: var(--theme-fg);
+}
+
+.control-map-search-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.45em 0.6em;
+    border: 1px solid var(--theme-bg-light, var(--theme-fg-light));
+    border-radius: 3px;
+    background: var(--theme-bg-hover);
+    color: var(--theme-fg);
+    font: inherit;
+}
+
+.control-map-search-results {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2em;
+    margin-top: 0.4em;
+    max-height: min(18em, calc(100dvh - 8.5em));
+    overflow-y: auto;
+}
+
+.control-map-search-item {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6em;
+    width: 100%;
+    padding: 0.4em 0.55em;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--theme-fg);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.control-map-search-item:hover {
+    background: var(--theme-bg-hover);
+}
+
+.control-map-search-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.control-map-search-layer {
+    flex-shrink: 0;
+    font-size: 0.8em;
+    color: var(--theme-fg-light);
+}
+
+.control-map-search-empty {
+    padding: 0.5em;
+    text-align: center;
+    color: var(--theme-fg-light);
+    font-size: 0.9em;
+}

@@ -1,0 +1,57 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Pre-configured POI marker types for ControlMap.
+# Each type defines its own layer across all active map platforms (BlueMap, squaremap, Pl3xMap, Dynmap),
+# management permissions, fallback/localized names, and allowed icons.
+# Localization keys (name-key, layer.name, popup) are resolved from localization/messages_<locale>.yaml.
+# Icon paths resolve from plugins/ControlMap/icons/, bundled icons, or BlueMap's web root.
+# Popups accept HTML. Placeholders: {id}, {name}, {description}, {type}, {owner}, {world}, {x}, {y}, {z}, {icon}.
+# Optional Vault fees per type: cost-create: 0.0, cost-move: 0.0 (bypassed by controlmap.poi.bypass.cost).
+types:
+  statue:
+    permission: controlmap.poi.type.statue
+    max-per-player: -1
+    name-key: poi.types.statue.name
+    layer:
+      name: poi.types.statue.layer
+      hidden: false
+      sorting: 50
+    distance:
+      min: 0
+      max: 0
+    popup: poi.types.statue.popup
+    default-icon: default
+    icons:
+      default:
+        path: "control-map/poi/statue.png"
+        anchor-x: 16
+        anchor-y: 32
+        width: 32
+        height: 32
+      golden:
+        path: "control-map/poi/statue-gold.png"
+        anchor-x: 16
+        anchor-y: 32
+        width: 32
+        height: 32
+  landmark:
+    permission: controlmap.poi.type.landmark
+    max-per-player: -1
+    name-key: poi.types.landmark.name
+    layer:
+      name: poi.types.landmark.layer
+      hidden: false
+      sorting: 51
+    distance:
+      min: 0
+      max: 0
+    popup: poi.types.landmark.popup
+    default-icon: default
+    icons:
+      default:
+        path: "control-map/poi/landmark.png"
+        anchor-x: 16
+        anchor-y: 32
+        width: 32
+        height: 32

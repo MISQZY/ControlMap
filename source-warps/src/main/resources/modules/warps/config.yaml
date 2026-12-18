@@ -1,0 +1,29 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap layers toolbar dropdown on BlueMap when Warps is active.
+toolbar-button: true
+
+# Warp names excluded from all map layers (case-insensitive, supports '*' and '?' wildcards).
+ignored-warps: []
+
+# Additional worlds excluded from warps overlay.
+ignored-worlds: []
+
+# Supported providers (auto-detected if installed): Essentials, HuskHomes, CMI.
+layer:
+  name: warps.layer.name
+  hidden-by-default: false
+  sorting: 70
+  render-order: 80
+  marker-label: warps.layer.marker-label
+  popup: warps.layer.popup
+  distance:
+    min: 0
+    max: 0
+  icon:
+    path: 'control-map/warps/warp.png'
+    anchor-x: 13
+    anchor-y: 26
+    width: 26
+    height: 26

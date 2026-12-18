@@ -1,0 +1,273 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# The resident count remains available with a limit of zero.
+resident-list-limit: 40
+
+# sorting controls the menu order. Higher render-order draws the layer over lower values.
+# depth-test lets terrain occlude the layer in 3D maps (BlueMap). With false, the layer stays visible over the map.
+# color-source: fixed, town, nation or owner. Missing Towny colors use the fallback colors defined below.
+# height.mode: spawn, fixed or extrude (3D maps; extrude builds shapes between level and level + offset).
+# Opacity ranges from 0 to 1. Decimal values are rounded to two places.
+basic:
+  towns:
+    description:
+      name: layers.towns.name
+    map:
+      toolbar-button: true
+      hidden-by-default: false
+      sorting: 10
+      render-order: 10
+      depth-test: false
+      height:
+        mode: spawn
+        level: 64
+        offset: 0.1
+    style:
+      color-source: town
+      line:
+        color: '#FFFFFF'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#FFFFFF'
+        opacity: 0.21
+    # Icon paths resolve from plugins/ControlMap/icons/, bundled icons, or (BlueMap) relative web root paths.
+    # An empty icon disables the point type. Optional width and height set pixel size.
+    points:
+      town-spawn:
+        icon: control-map/town-spawn.png
+        anchor-x: 16
+        anchor-y: 29
+      outpost-spawn:
+        icon: control-map/outpost-spawn.png
+        anchor-x: 16
+        anchor-y: 29
+      capital-spawn:
+        icon: ''
+        anchor-x: 16
+        anchor-y: 29
+      ruined-spawn:
+        icon: ''
+        anchor-x: 16
+        anchor-y: 29
+      war-spawn:
+        icon: ''
+        anchor-x: 16
+        anchor-y: 29
+      siege-flag:
+        icon: ''
+        anchor-x: 16
+        anchor-y: 29
+      # Per-town-size (Towny TownLevel) spawn icons.
+      # Keys match either Towny's town level name (case-insensitive, spaces/underscores normalized to hyphens,
+      # e.g. settlement, hamlet, village, town, large-town, city, large-city, metropolis, or custom names from Towny's config)
+      # OR the numeric Towny level number (e.g. '1', '2', 'level-3').
+      # Priority for town spawns: ruined-spawn -> war-spawn -> capital-spawn -> town-levels -> town-spawn.
+      town-levels:
+        settlement:
+          icon: control-map/town-levels/settlement.png
+          anchor-x: 16
+          anchor-y: 29
+        hamlet:
+          icon: control-map/town-levels/hamlet.png
+          anchor-x: 16
+          anchor-y: 29
+        village:
+          icon: control-map/town-levels/village.png
+          anchor-x: 16
+          anchor-y: 29
+        town:
+          icon: control-map/town-levels/town.png
+          anchor-x: 16
+          anchor-y: 29
+        large-town:
+          icon: control-map/town-levels/large-town.png
+          anchor-x: 16
+          anchor-y: 29
+        city:
+          icon: control-map/town-levels/city.png
+          anchor-x: 16
+          anchor-y: 29
+        large-city:
+          icon: control-map/town-levels/large-city.png
+          anchor-x: 16
+          anchor-y: 29
+        metropolis:
+          icon: control-map/town-levels/metropolis.png
+          anchor-x: 16
+          anchor-y: 29
+
+  nations:
+    description:
+      name: layers.nations.name
+    map:
+      hidden-by-default: true
+      sorting: 20
+      render-order: 20
+      depth-test: false
+      height:
+        mode: spawn
+        level: 64
+        offset: 0.05
+    style:
+      color-source: nation
+      line:
+        color: '#0000FF'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#0000FF'
+        opacity: 0.25
+    points:
+      nation-spawn:
+        icon: control-map/nation-spawn.png
+        anchor-x: 9
+        anchor-y: 28
+
+# Add or remove custom layers by identifier. The types list accepts Towny plot type names.
+# An empty types list on owned-plots or for-sale means every matching plot.
+custom:
+  residents:
+    source: owned-plots
+    types: []
+    description:
+      name: layers.residents.name
+    map:
+      hidden-by-default: true
+      sorting: 20
+      render-order: 30
+      depth-test: false
+      height:
+        mode: spawn
+        level: 65
+        offset: 0.2
+    style:
+      color-source: fixed
+      line:
+        color: '#4C9A67'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#4C9A67'
+        opacity: 0.38
+
+  target-plots:
+    source: plot-types
+    types: [shop, arena, embassy, farm, bank]
+    description:
+      name: layers.target-plots.name
+    map:
+      hidden-by-default: true
+      sorting: 45
+      render-order: 30
+      depth-test: false
+      height:
+        mode: spawn
+        level: 66
+        offset: 0.3
+    style:
+      color-source: fixed
+      line:
+        color: '#CF8D32'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#CF8D32'
+        opacity: 0.44
+
+  for-sale:
+    source: for-sale
+    types: []
+    description:
+      name: layers.for-sale.name
+    map:
+      hidden-by-default: true
+      sorting: 25
+      render-order: 35
+      depth-test: false
+      height:
+        mode: spawn
+        level: 66
+        offset: 0.25
+    style:
+      color-source: fixed
+      line:
+        color: '#2E8B57'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#2E8B57'
+        opacity: 0.4
+
+  shops:
+    source: plot-types
+    types: [shop]
+    description:
+      name: layers.shops.name
+    map:
+      hidden-by-default: true
+      sorting: 30
+      render-order: 30
+      depth-test: false
+      height:
+        mode: spawn
+        level: 66
+        offset: 0.3
+    style:
+      color-source: fixed
+      line:
+        color: '#D4A017'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#D4A017'
+        opacity: 0.4
+
+  arenas:
+    source: plot-types
+    types: [arena]
+    description:
+      name: layers.arenas.name
+    map:
+      hidden-by-default: true
+      sorting: 35
+      render-order: 30
+      depth-test: false
+      height:
+        mode: spawn
+        level: 66
+        offset: 0.3
+    style:
+      color-source: fixed
+      line:
+        color: '#C0392B'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#C0392B'
+        opacity: 0.4
+
+  at-war:
+    source: at-war
+    types: []
+    description:
+      name: layers.at-war.name
+    map:
+      hidden-by-default: true
+      sorting: 40
+      render-order: 40
+      depth-test: false
+      height:
+        mode: spawn
+        level: 66
+        offset: 0.35
+    style:
+      color-source: fixed
+      line:
+        color: '#E74C3C'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#E74C3C'
+        opacity: 0.45

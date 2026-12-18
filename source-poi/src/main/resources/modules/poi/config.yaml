@@ -1,0 +1,20 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Enable the quick hide/restore toolbar button in BlueMap when POI layers are active.
+toolbar-button: true
+# Use Minecraft 1.21.6+ native Dialog UI for /poi (automatically falls back to text commands when unavailable).
+dialogs:
+  enabled: true
+  # Delivery mode:
+  #   auto     - use Paper custom-click callbacks when available, otherwise command actions / text fallback
+  #   command  - always use standard /poi command actions (recommended behind BungeeCord or proxies that filter custom click packets)
+  #   callback - prefer Paper custom-click callbacks
+  #   text     - disable dialogs and always use classic /poi text commands
+  mode: auto
+# Cooldown in seconds between creating or moving POI markers (0 disables).
+cooldown-seconds: 0
+# Maximum custom POI name length in characters (0 disables).
+max-name-length: 64
+# Maximum POI description length in characters (0 disables).
+max-description-length: 160

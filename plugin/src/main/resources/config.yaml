@@ -1,16 +1,49 @@
-# Bukkit ticks between checks for Towny changes. At 20 TPS, 100 ticks are five seconds.
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Automatic configuration and data backups before plugin upgrades and config migrations.
+backups:
+  enabled: true
+  # Maximum number of backup snapshots kept in plugins/ControlMap/backups (0 = unlimited).
+  max-count: 10
+
+# Server ticks between checks for territory changes. At 20 TPS, 100 ticks are five seconds.
 refresh-ticks: 100
-# Full reconciliation also picks up changes for which Towny emits no event.
+# Full reconciliation also picks up changes for which source plugins emit no event.
 full-rescan-ticks: 1200
-# Maximum towns, residents and claimed plots processed per server tick during a snapshot.
+# Maximum entities, residents and claimed plots processed per server tick during a capture.
 snapshot-entries-per-tick: 512
-# Time budget for collecting Towny data in each tick. An individual read can overrun it.
+# Time budget for collecting source data in each tick. An individual read can overrun it.
 snapshot-budget-millis: 2
-# Locale for the BlueMap layer labels, button and popups.
+# Locale for layer labels, toolbar button, commands and popups.
 locale: en
-# Worlds and towns excluded from the BlueMap overlay (case-insensitive).
+# Worlds excluded from all map overlays (case-insensitive).
 ignored-worlds: []
-ignored-towns: []
-# Minimum claimed town blocks and residents required to show a town on BlueMap (0 or -1 disables).
-min-town-blocks: 0
-min-residents: 0
+
+# Enable or disable individual ControlMap modules.
+# A module activates only when enabled here AND its target plugin is installed on the server.
+modules:
+  sources:
+    towny:
+      enabled: true
+    poi:
+      enabled: true
+    worldguard:
+      enabled: true
+    warps:
+      enabled: true
+    shops:
+      enabled: true
+    banners:
+      enabled: true
+    skyblock:
+      enabled: true
+  maps:
+    bluemap:
+      enabled: true
+    squaremap:
+      enabled: true
+    pl3xmap:
+      enabled: true
+    dynmap:
+      enabled: true

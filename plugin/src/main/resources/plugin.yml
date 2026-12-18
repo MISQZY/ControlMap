@@ -1,25 +1,82 @@
-name: BlueMap-TownyControlMap
+name: ControlMap
 version: '${version}'
-main: org.misqzy.townycontrolmap.TownyControlMapPlugin
-api-version: '1.21'
+main: org.misqzy.controlmap.plugin.ControlMapPlugin
+api-version: '1.20.5'
 folia-supported: true
-depend: [Towny, BlueMap]
-softdepend: [PlaceholderAPI, FlectonePulse, SiegeWar, FlagWar, EventWar]
-description: Towny territory, resident and target plot overlays for BlueMap.
+authors: [MISQZY]
+website: https://github.com/misqzy/Bluemap-TownyControlMap
+softdepend: [Towny, WorldGuard, BlueMap, squaremap, Pl3xMap, dynmap, PlaceholderAPI, FlectonePulse, SiegeWar, FlagWar, EventWar, Vault, Essentials, HuskHomes, CMI, QuickShop-Hikari, QuickShop, ChestShop, SuperiorSkyblock2, BentoBox]
+description: Modular territory and POI overlay engine supporting multiple map platforms and data sources.
 commands:
-  townycontrolmap:
-    description: Manage BlueMap-TownyControlMap.
-    aliases: [tcm]
+  controlmap:
+    description: Manage ControlMap modules, layers and updates.
+    aliases: [cm]
+  poi:
+    description: Create and manage custom POI markers on connected web maps.
+    aliases: [poicontrolmap]
 permissions:
-  townycontrolmap.reload:
-    description: Reload BlueMap-TownyControlMap settings at runtime.
+  controlmap.admin:
+    description: Full administrative access to ControlMap management commands.
     default: op
-  townycontrolmap.rescan:
-    description: Trigger a full BlueMap-TownyControlMap rescan.
+    children:
+      controlmap.reload: true
+      controlmap.rescan: true
+      controlmap.status: true
+      controlmap.modules: true
+      controlmap.debug: true
+      controlmap.backup: true
+  controlmap.reload:
+    description: Reload ControlMap settings and modules at runtime.
     default: op
-  townycontrolmap.status:
-    description: View BlueMap-TownyControlMap update metrics.
+  controlmap.rescan:
+    description: Trigger a full ControlMap territory rescan.
     default: op
-  townycontrolmap.debug:
-    description: Inspect why a Towny town is shown or omitted on BlueMap.
+  controlmap.status:
+    description: View ControlMap update metrics.
+    default: op
+  controlmap.modules:
+    description: View active ControlMap source and map platform modules.
+    default: op
+  controlmap.debug:
+    description: Inspect why an entity from a territory source is shown or omitted on maps.
+    default: op
+  controlmap.backup:
+    description: Create and list ControlMap configuration and data backups.
+    default: op
+  controlmap.poi.admin:
+    description: Full administrative access to ControlMap POI markers.
+    default: op
+    children:
+      controlmap.poi.manage.others: true
+      controlmap.poi.bypass.limit: true
+      controlmap.poi.bypass.cooldown: true
+      controlmap.poi.bypass.cost: true
+      controlmap.poi.tp: true
+      controlmap.poi.type.*: true
+  controlmap.poi.manage.others:
+    description: Manage POI markers created by other players.
+    default: op
+  controlmap.poi.bypass.limit:
+    description: Bypass per-player POI type limits.
+    default: op
+  controlmap.poi.bypass.cooldown:
+    description: Bypass POI creation and movement cooldowns.
+    default: op
+  controlmap.poi.bypass.cost:
+    description: Bypass Vault creation and movement fees for POI markers.
+    default: op
+  controlmap.poi.tp:
+    description: Teleport to any POI marker.
+    default: op
+  controlmap.poi.type.*:
+    description: Manage all configured POI marker types.
+    default: op
+  controlmap.banners.place:
+    description: Create map markers by placing named banners or clicking banners with a map.
+    default: true
+  controlmap.banners.sign:
+    description: Create map markers using [map] or [controlmap] signs.
+    default: true
+  controlmap.banners.bypass.limit:
+    description: Bypass per-player banner and sign marker limits.
     default: op

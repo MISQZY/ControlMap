@@ -1,21 +1,6 @@
-placeholderapi:
-  enabled: true
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
 
 flectonepulse:
   enabled: true
   message-dispatch: true
-
-siegewar:
-  enabled: true
-
-towny-war:
-  # Covers optional Towny war addons such as FlagWar and EventWar.
-  enabled: true
-
-towny:
-  # Literal, case-sensitive replacements applied in order to town names on the map.
-  # Set replacements: [] to display the original Towny names.
-  town-names:
-    replacements:
-      - from: "_"
-        to: " "

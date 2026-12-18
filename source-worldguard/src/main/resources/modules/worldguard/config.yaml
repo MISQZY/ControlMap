@@ -1,0 +1,97 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap hide/restore layers toolbar button on BlueMap.
+toolbar-button: true
+
+# Region IDs excluded from all WorldGuard map layers (case-insensitive, supports '*' wildcards).
+ignored-regions:
+  - '__global__'
+
+# Additional worlds excluded from WorldGuard map layers.
+ignored-worlds: []
+
+# Flag names excluded from the {flags} popup placeholder (supports '*' wildcards; controlmap-* flags are always hidden).
+hidden-flags:
+- 'controlmap-*'
+- 'greeting*'
+- 'farewell*'
+- teleport
+- spawn
+- location
+- blocked-cmds
+- allowed-cmds
+- passthrough
+- receive-chat
+- send-chat
+- time-lock
+- weather-lock
+- game-mode
+- 'command-on-*'
+- 'console-command-on-*'
+
+# Popups accept HTML. Placeholders: {id}, {region}, {name}, {world}, {type}, {owners}, {members}, {priority}, {min-y}, {max-y}, {flags}.
+# Custom WorldGuard flags (set via /rg flag <region> <flag> <value>):
+#   controlmap-hidden: allow   -> hide region from all ControlMap layers
+#   controlmap-color: '#FFAA00' -> override region border/fill hex color (#RRGGBB or #RRGGBBAA)
+#   controlmap-label: 'Spawn'  -> override region display label
+# Optional center-icon block per layer places a point marker at the center of each region:
+#   center-icon:
+#     icon: 'control-map/poi/landmark.png'
+#     anchor-x: 16
+#     anchor-y: 32
+#     width: 24
+#     height: 24
+# color-source: fixed, region (deterministic by region id), or owner (deterministic by first owner).
+# height.mode: fixed, spawn (uses region maxY + offset), or extrude (uses real region minY..maxY+1 in 3D maps).
+layers:
+  regions:
+    name: worldguard.layers.regions.name
+    hidden-by-default: false
+    sorting: 60
+    render-order: 15
+    depth-test: false
+    height:
+      mode: fixed
+      level: 64
+      offset: 0.2
+    style:
+      color-source: region
+      line:
+        color: '#3498DB'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#3498DB'
+        opacity: 0.25
+    include-regions: []
+    exclude-regions: []
+    required-flags: {}
+    marker-label: worldguard.layers.regions.marker-label
+    popup: worldguard.layers.regions.popup
+
+  pvp-zones:
+    name: worldguard.layers.pvp-zones.name
+    hidden-by-default: true
+    sorting: 65
+    render-order: 25
+    depth-test: false
+    height:
+      mode: extrude
+      level: 64
+      offset: 0.0
+    style:
+      color-source: fixed
+      line:
+        color: '#E74C3C'
+        width: 2
+        opacity: 1.0
+      fill:
+        color: '#E74C3C'
+        opacity: 0.3
+    include-regions: []
+    exclude-regions: []
+    required-flags:
+      pvp: allow
+    marker-label: worldguard.layers.pvp-zones.marker-label
+    popup: worldguard.layers.pvp-zones.popup

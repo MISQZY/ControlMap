@@ -15,12 +15,12 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Run tests
+      - name: Run tests and assemble plugin jar
         run: |
           chmod +x gradlew
-          ./gradlew test --no-daemon
+          ./gradlew test shadowJar --no-daemon
 
   release:
     needs: test
@@ -35,18 +35,25 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Verify release tag matches project_version
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PROP_VERSION="$(grep -E '^project_version=' gradle.properties | cut -d'=' -f2 | tr -d '\r')"
+          if [ "$TAG_VERSION" != "$PROP_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match gradle.properties project_version ($PROP_VERSION)"
+            exit 1
+          fi
       - name: Build plugin jar
         run: |
           chmod +x gradlew
           ./gradlew shadowJar --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: BlueMap-TownyControlMap
-          path: plugin/build/libs/BlueMap-TownyControlMap-*.jar
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+          name: ControlMap
+          path: plugin/build/libs/ControlMap-*.jar
+      - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: plugin/build/libs/BlueMap-TownyControlMap-*.jar
+          files: plugin/build/libs/ControlMap-*.jar

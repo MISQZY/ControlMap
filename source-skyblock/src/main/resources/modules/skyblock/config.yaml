@@ -1,0 +1,42 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap layers toolbar dropdown on BlueMap when SkyBlock is active.
+toolbar-button: true
+
+# Additional worlds excluded from SkyBlock island overlays.
+ignored-worlds: []
+
+# Maximum number of island members shown in the popup (0 shows all).
+member-list-limit: 12
+
+# Supported providers (auto-detected if installed): SuperiorSkyblock2, BentoBox (BSkyBlock/AcidIsland/OneBlock).
+layer:
+  name: skyblock.layer.name
+  hidden-by-default: false
+  sorting: 65
+  render-order: 20
+  depth-test: false
+  height:
+    mode: spawn
+    level: 100
+    offset: 0.25
+  style:
+    # owner, island, or fixed
+    color-source: owner
+    line:
+      color: '#22C55E'
+      width: 2
+      opacity: 1.0
+    fill:
+      color: '#22C55E'
+      opacity: 0.22
+  center-icon:
+    enabled: true
+    path: 'control-map/skyblock/island.png'
+    anchor-x: 13
+    anchor-y: 26
+    width: 26
+    height: 26
+  marker-label: skyblock.layer.marker-label
+  popup: skyblock.layer.popup

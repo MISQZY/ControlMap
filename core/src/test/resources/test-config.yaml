@@ -1,0 +1,24 @@
+# Schema version header comment.
+config-version: 2
+
+# Main refresh interval.
+refresh-ticks: 100
+
+# Feature flags section.
+features:
+  # Enable alpha feature.
+  alpha: true
+  # Enable beta feature.
+  beta: false
+
+# User-defined presets (should not be re-added when deleted).
+custom:
+  example:
+    enabled: true
+
+# Optional overrides (preserved once section exists).
+levels:
+  village:
+    icon: village.png
+  city:
+    icon: city.png

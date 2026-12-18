@@ -1,26 +1,164 @@
-# Popups accept HTML. Fields: {town}, {nation}, {mayor}, {king}, {owner}, {type}, {price}, {plot-count}, {resident-count}, {residents}, {bank}, {tax}, {founded}, {board}, {assistants}, {trusted}, {capital}, {pvp}, {mobs}, {explosion}, {fire}, {public}, {upkeep}, {war-status}, {enemies}, {enemy-count}, {neutral}, {ruined}.
+# Localization schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Popups accept HTML. Towny fields: {town}, {nation}, {mayor}, {king}, {owner}, {type}, {town-type}, {town-level}, {price}, {plot-count}, {resident-count}, {residents}, {bank}, {tax}, {founded}, {board}, {assistants}, {trusted}, {capital}, {pvp}, {mobs}, {explosion}, {fire}, {public}, {upkeep}, {war-status}, {enemies}, {enemy-count}, {neutral}, {ruined}.
 groups:
   basic: Basic
   custom: Custom
+  poi: POIs
+  worldguard: WorldGuard
+  skyblock: SkyBlock
+  warps: Warps
+  shops: Player Shops
+  banners: Map Banners
+modules:
+  towny: Towny
+  poi: POIs
+  worldguard: WorldGuard
+  skyblock: SkyBlock
+  warps: Warps
+  shops: Player Shops
+  banners: Map Banners
 toolbar:
-  hide: Hide Towny layers
-  show: Restore Towny layers
+  layers: ControlMap layers
+  hide: Hide all layers
+  show: Show all layers
+  search: Search ControlMap markers
+  search-placeholder: Search towns, POIs, regions...
+  search-empty: No matching markers
 commands:
-  usage: '<fcolor:1>Usage: <fcolor:2>/tcm reload<fcolor:1>, <fcolor:2>/tcm rescan<fcolor:1>, <fcolor:2>/tcm status <fcolor:1>or <fcolor:2>/tcm debug <town>'
-  no-permission: '<fcolor:1>You do not have permission to use this <fcolor:2>BlueMap-TownyControlMap <fcolor:1>command.'
-  reload-started: '<fcolor:1>Reloading <fcolor:2>BlueMap-TownyControlMap <fcolor:1>settings…'
-  reload-in-progress: '<fcolor:2>BlueMap-TownyControlMap <fcolor:1>settings are already reloading.'
-  reload-success: '<fcolor:2>BlueMap-TownyControlMap <fcolor:1>settings reloaded.'
-  reload-failed: '<fcolor:1>Could not reload <fcolor:2>BlueMap-TownyControlMap<fcolor:1>. The previous settings are still active. Check the server log.'
-  rescan-started: '<fcolor:1>Queued full <fcolor:2>BlueMap-TownyControlMap <fcolor:1>rescan.'
-  status-waiting: '<fcolor:2>BlueMap-TownyControlMap <fcolor:1>is waiting for its first snapshot.'
+  usage: '<fcolor:1>Usage: <fcolor:2>/cm reload<fcolor:1>, <fcolor:2>/cm rescan<fcolor:1>, <fcolor:2>/cm status<fcolor:1>, <fcolor:2>/cm modules<fcolor:1>, <fcolor:2>/cm backup <fcolor:1>or <fcolor:2>/cm debug <name>'
+  no-permission: '<fcolor:1>You do not have permission to use this <fcolor:2>ControlMap <fcolor:1>command.'
+  reload-started: '<fcolor:1>Reloading <fcolor:2>ControlMap <fcolor:1>settings…'
+  reload-in-progress: '<fcolor:2>ControlMap <fcolor:1>settings are already reloading.'
+  reload-success: '<fcolor:2>ControlMap <fcolor:1>settings reloaded.'
+  reload-failed: '<fcolor:1>Could not reload <fcolor:2>ControlMap<fcolor:1>. The previous settings are still active. Check the server log.'
+  rescan-started: '<fcolor:1>Queued full <fcolor:2>ControlMap <fcolor:1>rescan.'
+  status-waiting: '<fcolor:2>ControlMap <fcolor:1>is waiting for its first snapshot.'
+  status-inactive: '<fcolor:2>ControlMap <fcolor:1>engine is idle (no active source/map work).'
   status-error: '<fcolor:1>Last update error: <fcolor:2>{error}<fcolor:1>.'
   status-full: full
   status-delta: incremental
-  status: '<fcolor:1>Last snapshot: <fcolor:2>{mode}<fcolor:1>, <fcolor:2>{age}<fcolor:1> s ago (<fcolor:2>{ticks}<fcolor:1> ticks). Towns scanned: <fcolor:2>{scanned}/{towns}<fcolor:1>, claims: <fcolor:2>{plots}<fcolor:1>. Time (ms): capture <fcolor:2>{capture}<fcolor:1>, prepare <fcolor:2>{prepare}<fcolor:1>, render <fcolor:2>{render}<fcolor:1>, publish <fcolor:2>{publish}<fcolor:1>.'
-  debug-usage: '<fcolor:1>Usage: <fcolor:2>/tcm debug <town>'
-  debug-not-found: '<fcolor:1>Town <fcolor:2>{town} <fcolor:1>was not found in Towny.'
-  debug-info: '<fcolor:2>{town} <fcolor:1>· world: <fcolor:2>{world}<fcolor:1>, nation: <fcolor:2>{nation}<fcolor:1>, plots: <fcolor:2>{plots}<fcolor:1>, residents: <fcolor:2>{residents}<fcolor:1>, ignored: <fcolor:2>{ignored}<fcolor:1>, ruined: <fcolor:2>{ruined}<fcolor:1>, neutral: <fcolor:2>{neutral}<fcolor:1>.'
+  status: '<fcolor:1>Last snapshot: <fcolor:2>{mode}<fcolor:1>, <fcolor:2>{age}<fcolor:1> s ago (<fcolor:2>{ticks}<fcolor:1> ticks). Entities scanned: <fcolor:2>{scanned}/{entities}<fcolor:1>, claims: <fcolor:2>{plots}<fcolor:1>. Time (ms): capture <fcolor:2>{capture}<fcolor:1>, process <fcolor:2>{process}<fcolor:1>, publish <fcolor:2>{publish}<fcolor:1>.'
+  modules: '<fcolor:1>Active modules · Sources: <fcolor:2>{sources}<fcolor:1> · Maps: <fcolor:2>{maps}<fcolor:1>.'
+  modules-none: none
+  debug-usage: '<fcolor:1>Usage: <fcolor:2>/cm debug <name>'
+  debug-not-found: '<fcolor:1>Target <fcolor:2>{target} <fcolor:1>was not found in any active source module.'
+  debug-info: '<fcolor:2>{name} <fcolor:1>[<fcolor:2>{source}<fcolor:1>] · <fcolor:2>{details}'
+  backup-started: '<fcolor:1>Creating <fcolor:2>ControlMap <fcolor:1>config & data backup…'
+  backup-success: '<fcolor:2>ControlMap <fcolor:1>backup created (<fcolor:2>{files}<fcolor:1> files, <fcolor:2>{size}<fcolor:1>): <fcolor:2>{path}'
+  backup-empty: '<fcolor:1>No <fcolor:2>ControlMap <fcolor:1>files were found to back up.'
+  backup-failed: '<fcolor:1>Could not create <fcolor:2>ControlMap <fcolor:1>backup. Check the server log.'
+  backup-list-header: '<fcolor:1>Saved <fcolor:2>ControlMap <fcolor:1>backups (<fcolor:2>{count}<fcolor:1>):'
+  backup-list-entry: '<fcolor:1> · <fcolor:2>{name} <fcolor:1>(<fcolor:2>{files}<fcolor:1> files, <fcolor:2>{size}<fcolor:1>)'
+  backup-list-empty: '<fcolor:1>No <fcolor:2>ControlMap <fcolor:1>backups found yet.'
+poi:
+  commands:
+    module-disabled: '<fcolor:1>The <fcolor:2>POI <fcolor:1>module is currently disabled in <fcolor:2>ControlMap <fcolor:1>config.yaml.'
+    usage: '<fcolor:1>Commands: <fcolor:2>/poi [menu|text]<fcolor:1>, <fcolor:2>/poi create <type> [icon:<id>] [name]<fcolor:1>, <fcolor:2>/poi move <id> [x y z [world]]<fcolor:1>, <fcolor:2>/poi movehere <id><fcolor:1>, <fcolor:2>/poi rename <id> <name><fcolor:1>, <fcolor:2>/poi desc <id> <text|clear><fcolor:1>, <fcolor:2>/poi locale <id> <locale> <name|clear><fcolor:1>, <fcolor:2>/poi icon <id> <icon><fcolor:1>, <fcolor:2>/poi delete <id><fcolor:1>, <fcolor:2>/poi list [type] [owner:<nick>] [page]<fcolor:1>, <fcolor:2>/poi info <id><fcolor:1>, <fcolor:2>/poi types<fcolor:1>, <fcolor:2>/poi tp <id>'
+    no-permission: '<fcolor:1>You do not have permission to use this <fcolor:2>ControlMap POI <fcolor:1>command.'
+    player-only: '<fcolor:1>This command can only be used by a player, or specify coordinates explicitly.'
+    type-not-found: '<fcolor:1>POI type <fcolor:2>{type} <fcolor:1>not found.'
+    poi-not-found: '<fcolor:1>POI <fcolor:2>{id} <fcolor:1>not found.'
+    world-not-found: '<fcolor:1>World <fcolor:2>{world} <fcolor:1>not found.'
+    world-ignored: '<fcolor:1>World <fcolor:2>{world} <fcolor:1>is excluded from ControlMap publishing.'
+    type-world-disallowed: '<fcolor:1>POI type <fcolor:2>{type} <fcolor:1>is not allowed in world <fcolor:2>{world}<fcolor:1>.'
+    name-too-long: '<fcolor:1>POI name cannot exceed <fcolor:2>{max} <fcolor:1>characters.'
+    desc-too-long: '<fcolor:1>POI description cannot exceed <fcolor:2>{max} <fcolor:1>characters.'
+    desc-set: '<fcolor:1>Updated description for POI <fcolor:2>{id}<fcolor:1>.'
+    desc-cleared: '<fcolor:1>Cleared description for POI <fcolor:2>{id}<fcolor:1>.'
+    insufficient-funds: '<fcolor:1>You need <fcolor:2>{cost} <fcolor:1>to perform this POI action.'
+    charged: '<fcolor:1>Charged <fcolor:2>{cost}<fcolor:1>.'
+    teleported: '<fcolor:1>Teleported to POI <fcolor:2>{id} <fcolor:1>(<fcolor:2>{world}: {x}, {y}, {z}<fcolor:1>).'
+    teleport-failed: '<fcolor:1>Teleport to POI <fcolor:2>{id} <fcolor:1>was cancelled.'
+    limit-reached: '<fcolor:1>You have reached the limit of <fcolor:2>{limit} <fcolor:1>POIs for type <fcolor:2>{type}<fcolor:1>.'
+    cooldown-active: '<fcolor:1>Please wait <fcolor:2>{seconds}s <fcolor:1>before creating or moving another POI.'
+    created: '<fcolor:1>Created POI <fcolor:2>{id} <fcolor:1>(<fcolor:2>{name}<fcolor:1>, type <fcolor:2>{type}<fcolor:1>) at <fcolor:2>{x}, {y}, {z}<fcolor:1>.'
+    moved: '<fcolor:1>Moved POI <fcolor:2>{id} <fcolor:1>to <fcolor:2>{world} ({x}, {y}, {z})<fcolor:1>.'
+    renamed: '<fcolor:1>Renamed POI <fcolor:2>{id} <fcolor:1>to <fcolor:2>{name}<fcolor:1>.'
+    name-reset: '<fcolor:1>Reset POI <fcolor:2>{id} <fcolor:1>name to type fallback (<fcolor:2>{name}<fcolor:1>).'
+    locale-set: '<fcolor:1>Set <fcolor:2>{locale} <fcolor:1>name for POI <fcolor:2>{id} <fcolor:1>to <fcolor:2>{name}<fcolor:1>.'
+    locale-cleared: '<fcolor:1>Cleared <fcolor:2>{locale} <fcolor:1>name for POI <fcolor:2>{id}<fcolor:1>.'
+    invalid-locale: '<fcolor:1>Invalid locale code: <fcolor:2>{locale}<fcolor:1>.'
+    icon-not-multiple: '<fcolor:1>POI type <fcolor:2>{type} <fcolor:1>only has a single icon configured.'
+    icon-not-found: '<fcolor:1>Icon <fcolor:2>{icon} <fcolor:1>is not configured for type <fcolor:2>{type}<fcolor:1>. Available: <fcolor:2>{icons}<fcolor:1>.'
+    icon-changed: '<fcolor:1>Changed icon for POI <fcolor:2>{id} <fcolor:1>to <fcolor:2>{icon}<fcolor:1>.'
+    deleted: '<fcolor:1>Deleted POI <fcolor:2>{id}<fcolor:1>.'
+    list-empty: '<fcolor:1>No POIs found.'
+    list-header: '<fcolor:1>POIs (<fcolor:2>{count}<fcolor:1>, page <fcolor:2>{page}/{pages}<fcolor:1>):'
+    list-entry: '<fcolor:2>{id} <fcolor:1>[<fcolor:2>{type}<fcolor:1>] <fcolor:2>{name} <fcolor:1>· {world} ({x}, {y}, {z}) · {owner}'
+    list-page-hint: '<fcolor:1>Next page: <fcolor:2>/poi list {next}'
+    info: '<fcolor:2>{id} <fcolor:1>· type: <fcolor:2>{type}<fcolor:1>, name: <fcolor:2>{name}<fcolor:1>, desc: <fcolor:2>{description}<fcolor:1>, icon: <fcolor:2>{icon}<fcolor:1>, owner: <fcolor:2>{owner}<fcolor:1>, world: <fcolor:2>{world} ({x}, {y}, {z})<fcolor:1>, locales: <fcolor:2>{locales}<fcolor:1>.'
+    types-empty: '<fcolor:1>No POI types available for you.'
+    types-header: '<fcolor:1>Available POI types (<fcolor:2>{count}<fcolor:1>):'
+    types-entry: '<fcolor:2>{id} <fcolor:1>(<fcolor:2>{name}<fcolor:1>) · icons: <fcolor:2>{icons}<fcolor:1>'
+    dialog-unavailable: '<fcolor:1>Native Dialog UI is not available here; showing text commands instead.'
+  dialog:
+    main-title: 'ControlMap · POI Manager'
+    main-subtitle: 'Create, organize, and edit custom markers on the web map.'
+    btn-create: 'Create POI'
+    tip-create: 'Place a new POI marker at your current location'
+    btn-list: 'My POIs'
+    tip-list: 'Browse, edit, move, teleport, or delete markers'
+    btn-types: 'Types & limits'
+    tip-types: 'View available POI types, icons, limits, and fees'
+    btn-text-help: 'Text commands'
+    tip-text-help: 'Show classic /poi chat commands'
+    tip-move-here: 'Move this marker to your current location'
+    tip-icon: 'Choose a new icon for this POI marker'
+    btn-close: 'Close'
+    btn-back: 'Back'
+    btn-prev: 'Previous'
+    btn-next: 'Next'
+    btn-confirm-create: 'Create here'
+    btn-edit: 'Edit name / desc'
+    btn-locale: 'Translations'
+    btn-icon: 'Change icon'
+    btn-move-here: 'Move here'
+    btn-tp: 'Teleport'
+    btn-delete: 'Delete POI'
+    btn-save: 'Save changes'
+    btn-save-desc: 'Save description'
+    btn-apply: 'Apply icon'
+    btn-confirm-delete: 'Yes, delete'
+    btn-cancel: 'Cancel'
+    btn-create-type: 'Create'
+    create-pick-title: 'Choose POI type'
+    create-pick-body: 'Select which type of POI marker to place at your current location:'
+    create-title: 'Create POI'
+    list-title: 'Manage POIs'
+    list-summary: 'Page'
+    list-hint: 'Click a marker to inspect or edit it.'
+    list-empty: 'You do not have any manageable POI markers yet.'
+    edit-title: 'Edit POI'
+    edit-body: 'Update name and popup description. Leave description blank to clear it.'
+    icon-title: 'Change Icon'
+    icon-body: 'Current icon:'
+    locale-title: 'Localized Name'
+    locale-body: 'Select locale and enter name (leave blank or ''clear'' to remove):'
+    delete-title: 'Delete POI?'
+    delete-body: 'Are you sure you want to delete'
+    types-title: 'Available POI Types'
+    types-empty: 'No POI types available for you.'
+    field-type: 'Type'
+    field-cost: 'Cost'
+    field-limit: 'Limit'
+    field-icon: 'Icon'
+    field-name: 'Name'
+    field-description: 'Description'
+    field-location: 'Location'
+    field-owner: 'Owner'
+    field-locale: 'Locale'
+    optional: 'optional'
+  types:
+    statue:
+      name: Statue
+      layer: Statues
+      popup: '<strong>{name}</strong>{{#description}}<br>{description}{{/description}}<br>{type}<br>Owner: {owner}'
+    landmark:
+      name: Landmark
+      layer: Landmarks
+      popup: '<strong>{name}</strong>{{#description}}<br>{description}{{/description}}<br>{type}<br>Owner: {owner}'
 points:
   town-spawn:
     label: 'Town · {town}'
@@ -40,7 +178,7 @@ layers:
   towns:
     name: Towns
     marker-label: '{town}'
-    popup: '<strong>{town}</strong>{{#nation}}<br>Nation: {nation}{{/nation}}<br>Residents ({resident-count}): {residents}'
+    popup: '<strong>{town}</strong>{{#town-type}}<br>Type: {town-type}{{/town-type}}{{#nation}}<br>Nation: {nation}{{/nation}}<br>Residents ({resident-count}): {residents}'
   nations:
     name: Nations
     marker-label: '{nation}'
@@ -55,6 +193,8 @@ layers:
     name: Arenas
   at-war:
     name: At war
+    marker-label: '{town}'
+    popup: '<strong>{town}</strong>{{#nation}}<br>Nation: {nation}{{/nation}}{{#war-status}}<br>War: {war-status}{{/war-status}}'
   residents:
     name: Resident plots
     marker-label: '{owner} · {town}'
@@ -74,3 +214,105 @@ plot-types:
   farm: Farm
   bank: Bank
   outpost: Outpost
+town-types:
+  ruins: Ruins
+  settlement: Settlement
+  hamlet: Hamlet
+  village: Village
+  town: Town
+  large-town: Large Town
+  city: City
+  large-city: Large City
+  metropolis: Metropolis
+  capital: Capital
+war-statuses:
+  war: War
+  siege: Siege
+  flagwar: FlagWar
+booleans:
+  'true': 'Yes'
+  'false': 'No'
+worldguard:
+  region-types:
+    cuboid: Cuboid
+    polygon: Polygon
+  flag-values:
+    allow: allowed
+    deny: denied
+    'true': 'yes'
+    'false': 'no'
+  flags:
+    pvp: PvP
+    build: Build
+    interact: Interact
+    use: Use
+    chest-access: Chests
+    mob-spawning: Mob spawning
+    mob-damage: Mob damage
+    creeper-explosion: Creepers
+    tnt: TNT
+    fire-spread: Fire spread
+    lava-fire: Lava fire
+    invincible: Invincible
+    entry: Entry
+    exit: Exit
+    fall-damage: Fall damage
+    item-drop: Item drop
+    item-pickup: Item pickup
+    leaf-decay: Leaf decay
+  layers:
+    regions:
+      name: WorldGuard Regions
+      marker-label: '{name}'
+      popup: '<strong>{name}</strong><br>World: {world}{{#owners}}<br>Owners: {owners}{{/owners}}{{#members}}<br>Members: {members}{{/members}}{{#flags}}<br>Flags: {flags}{{/flags}}'
+    pvp-zones:
+      name: PvP Zones
+      marker-label: 'PvP · {name}'
+      popup: '<strong>PvP: {name}</strong><br>Y: {min-y}..{max-y}{{#owners}}<br>Owners: {owners}{{/owners}}'
+warps:
+  layer:
+    name: Warps
+    marker-label: '{name}'
+    popup: '<strong>{name}</strong>{{#description}}<br>{description}{{/description}}<br>World: {world}<br>Coords: {x}, {y}, {z}<br>Source: {provider}'
+shops:
+  modes:
+    selling: Selling
+    buying: Buying
+  layer:
+    name: Player Shops
+    marker-label: '{item} · {price}'
+    popup: '<strong>{item}</strong><br>{mode}: {price}<br>Stock: {stock}<br>Owner: {owner}'
+banners:
+  messages:
+    added: '<fcolor:1>Added map marker <fcolor:2>{name}<fcolor:1>.'
+    removed: '<fcolor:1>Removed map marker <fcolor:2>{name}<fcolor:1>.'
+    limit-reached: '<fcolor:1>You have reached the limit of <fcolor:2>{limit} <fcolor:1>map banner/sign markers.'
+  kinds:
+    banner: Banner
+    sign: Sign
+  colors:
+    white: White
+    orange: Orange
+    magenta: Magenta
+    light_blue: Light Blue
+    yellow: Yellow
+    lime: Lime
+    pink: Pink
+    gray: Gray
+    light_gray: Light Gray
+    cyan: Cyan
+    purple: Purple
+    blue: Blue
+    brown: Brown
+    green: Green
+    red: Red
+    black: Black
+  layer:
+    name: Map Banners
+    marker-label: '{name}'
+    popup: '<strong>{name}</strong>{{#description}}<br>{description}{{/description}}<br>{kind}{{#color}} · {color}{{/color}}{{#owner}}<br>Owner: {owner}{{/owner}}'
+skyblock:
+  layer:
+    name: SkyBlock Islands
+    marker-label: '{name}'
+    popup: '<strong>{name}</strong><br>Owner: {owner}{{#level}}<br>Level: {level}{{/level}}{{#worth}}<br>Worth: {worth}{{/worth}}{{#members}}<br>Members ({member-count}): {members}{{/members}}'

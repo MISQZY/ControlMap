@@ -20,8 +20,8 @@ body:
       label: Шаги воспроизведения
       description: Как воспроизвести проблему?
       placeholder: |
-        1. Выполнить действие в Towny / команду ...
-        2. Открыть карту BlueMap ...
+        1. Выполнить действие в Towny / команду /cm или /poi ...
+        2. Открыть веб-карту (BlueMap / squaremap / Pl3xMap / Dynmap) ...
         3. Увидеть ошибку ...
     validations:
       required: true
@@ -29,8 +29,8 @@ body:
     id: versions
     attributes:
       label: Версии сервера и плагинов
-      description: Укажите ядро (Paper/Folia/Spigot), версию Minecraft, Towny, BlueMap и версию аддона.
-      placeholder: "Paper 1.21.4, Towny 0.102.x, BlueMap 5.x, addon 0.1.x"
+      description: Укажите ядро (Paper/Folia/Spigot), версию Minecraft, активные модули источников/карт (/cm modules) и версию ControlMap.
+      placeholder: "Paper 1.21.11, Towny 0.102.x, BlueMap 5.29 / squaremap 1.4.x, ControlMap 1.0.0"
     validations:
       required: true
   - type: textarea

@@ -14,4 +14,4 @@ body:
     id: details
     attributes:
       label: Детали реализации / примеры
-      description: Как это должно работать со стороны конфигурации, Towny-слоёв или веб-интерфейса?
+      description: Как это должно работать со стороны модулей источников (Towny, POI и др.), модулей карт (BlueMap, squaremap, Pl3xMap, Dynmap) или конфигурации?
