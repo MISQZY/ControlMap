@@ -40,6 +40,7 @@ import org.misqzy.controlmap.core.module.TerritorySourceModule;
 import org.misqzy.controlmap.plugin.PluginScheduler.ScheduledTask;
 import org.misqzy.controlmap.plugin.config.CommandMessage;
 import org.misqzy.controlmap.plugin.config.CoreSettings;
+import org.misqzy.controlmap.plugin.config.LegacyConfigMigrator;
 
 /**
  * Modular ControlMap Bukkit/Paper/Folia plugin entrypoint.
@@ -71,6 +72,7 @@ public final class ControlMapPlugin extends JavaPlugin {
     @Override
     public void onLoad() {
         environment = new BukkitModuleEnvironment(this);
+        LegacyConfigMigrator.migrateIfNeeded(getDataFolder().toPath(), getLogger());
         backupManager = new BackupManager(getDataFolder().toPath());
         preconfigureBackupPolicy(getDataFolder().toPath(), backupManager);
         backupManager.backupUpgradeIfNeeded(environment.pluginVersion(), getLogger());
