@@ -129,14 +129,19 @@ public final class PopupTemplateRenderer {
     }
 
     private static String resolveConditionals(String template, Map<String, String> values) {
-        if (!template.contains("{{#")) {
-            return template;
+        String current = template;
+        for (int depth = 0; depth < 4 && current.contains("{{#"); depth++) {
+            String next = CONDITIONAL.matcher(current).replaceAll(match -> {
+                String value = values.get(match.group(1));
+                boolean truthy = value != null && !value.isEmpty() && !value.equals("0") && !value.equals("false");
+                return Matcher.quoteReplacement(truthy ? match.group(2) : "");
+            });
+            if (next.equals(current)) {
+                break;
+            }
+            current = next;
         }
-        return CONDITIONAL.matcher(template).replaceAll(match -> {
-            String value = values.get(match.group(1));
-            boolean truthy = value != null && !value.isEmpty() && !value.equals("0") && !value.equals("false");
-            return Matcher.quoteReplacement(truthy ? match.group(2) : "");
-        });
+        return current;
     }
 
     private static String replacePlaceholders(String template, Map<String, String> values, boolean html,
@@ -158,7 +163,7 @@ public final class PopupTemplateRenderer {
     }
 
     public static String formatPrice(double price) {
-        if (price < 0.0) {
+        if (!Double.isFinite(price) || price < 0.0) {
             return "";
         }
         long rounded = Math.round(price);

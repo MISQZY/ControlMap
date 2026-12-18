@@ -4,6 +4,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -16,13 +17,17 @@ import org.jspecify.annotations.Nullable;
  * and a clean flush on shutdown.
  */
 public final class AsyncFileWriter {
+    private record TicketedTask(long ticket, Runnable task) {}
+
     private final String name;
     private final @Nullable Logger logger;
     private final ExecutorService executor;
-    private final AtomicReference<@Nullable Runnable> pendingTask = new AtomicReference<>();
+    private final AtomicReference<@Nullable TicketedTask> pendingTask = new AtomicReference<>();
     private final AtomicBoolean scheduled = new AtomicBoolean();
+    private final AtomicLong ticketCounter = new AtomicLong();
     private final Object lifecycleLock = new Object();
     private final Object writeLock = new Object();
+    private long lastExecutedTicket;
     private volatile boolean closed;
 
     public AsyncFileWriter(String name, @Nullable Logger logger) {
@@ -40,40 +45,48 @@ public final class AsyncFileWriter {
      * intermediate writes are coalesced and only the latest snapshot is written.
      */
     public void submitLatest(Runnable writeTask) {
+        TicketedTask syncFallback = null;
         synchronized (lifecycleLock) {
+            TicketedTask next = new TicketedTask(ticketCounter.incrementAndGet(), writeTask);
             if (closed) {
-                runSafely(writeTask);
-                return;
-            }
-            pendingTask.set(writeTask);
-            if (scheduled.compareAndSet(false, true)) {
-                try {
-                    executor.execute(this::drain);
-                } catch (RuntimeException rejected) {
-                    scheduled.set(false);
-                    Runnable latest = pendingTask.getAndSet(null);
-                    if (latest != null) {
-                        runSafely(latest);
+                pendingTask.set(null);
+                syncFallback = next;
+            } else {
+                pendingTask.set(next);
+                if (scheduled.compareAndSet(false, true)) {
+                    try {
+                        executor.execute(this::drain);
+                    } catch (RuntimeException rejected) {
+                        scheduled.set(false);
+                        syncFallback = pendingTask.getAndSet(null);
                     }
                 }
             }
         }
+        if (syncFallback != null) {
+            runSafely(syncFallback);
+        }
     }
 
     private void drain() {
+        boolean ownsSchedule = true;
         try {
             while (true) {
-                Runnable task = pendingTask.getAndSet(null);
-                if (task != null) {
-                    runSafely(task);
+                TicketedTask item = pendingTask.getAndSet(null);
+                if (item != null) {
+                    runSafely(item);
                 }
+                ownsSchedule = false;
                 scheduled.set(false);
                 if (pendingTask.get() == null || !scheduled.compareAndSet(false, true)) {
                     break;
                 }
+                ownsSchedule = true;
             }
         } finally {
-            scheduled.set(false);
+            if (ownsSchedule) {
+                scheduled.set(false);
+            }
         }
     }
 
@@ -97,16 +110,20 @@ public final class AsyncFileWriter {
             executor.shutdownNow();
             Thread.currentThread().interrupt();
         }
-        Runnable remaining = pendingTask.getAndSet(null);
+        TicketedTask remaining = pendingTask.getAndSet(null);
         if (remaining != null) {
             runSafely(remaining);
         }
     }
 
-    private void runSafely(Runnable task) {
+    private void runSafely(TicketedTask item) {
         synchronized (writeLock) {
+            if (item.ticket() <= lastExecutedTicket) {
+                return;
+            }
+            lastExecutedTicket = item.ticket();
             try {
-                task.run();
+                item.task().run();
             } catch (Throwable failure) {
                 if (logger != null) {
                     logger.log(Level.WARNING, "Background file write failed for " + name, failure);

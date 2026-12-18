@@ -67,8 +67,10 @@ public final class PlotGeometry {
         }
         Geometry union = UnaryUnionOp.union(geometries);
         union.normalize();
-        return IntStream.range(0, union.getNumGeometries())
-                .mapToObj(index -> footprint((Polygon) union.getGeometryN(index)))
+        List<Polygon> polygons = new ArrayList<>();
+        collectPolygons(union, polygons);
+        return polygons.stream()
+                .map(PlotGeometry::footprint)
                 .toList();
     }
 
@@ -139,16 +141,26 @@ public final class PlotGeometry {
             List<List<Point>> result = new ArrayList<>();
             Queue<Polygon> queue = new ArrayDeque<>();
             queue.add(initial);
-            int safety = 64;
-            while (!queue.isEmpty() && safety-- > 0) {
+            int maxSplits = Math.max(64, validHoles.size() * 8);
+            int splitsRemaining = maxSplits;
+            while (!queue.isEmpty()) {
                 Polygon poly = queue.poll();
-                if (poly.getNumInteriorRing() == 0) {
+                int holesBefore = poly.getNumInteriorRing();
+                if (holesBefore == 0) {
                     List<Point> ring = points(poly.getExteriorRing());
                     if (ring.size() >= 3) {
                         result.add(ring);
                     }
                     continue;
                 }
+                if (splitsRemaining <= 0) {
+                    List<Point> fallback = points(poly.getExteriorRing());
+                    if (fallback.size() >= 3) {
+                        result.add(fallback);
+                    }
+                    continue;
+                }
+                splitsRemaining--;
                 Envelope env = poly.getEnvelopeInternal();
                 Envelope holeEnv = poly.getInteriorRingN(0).getEnvelopeInternal();
                 double cutX = (holeEnv.getMinX() + holeEnv.getMaxX()) * 0.5;
@@ -157,7 +169,7 @@ public final class PlotGeometry {
                         new Envelope(env.getMinX() - 1.0, cutX, env.getMinY() - 1.0, env.getMaxY() + 1.0))), vertical);
                 collectPolygons(poly.intersection(FACTORY.toGeometry(
                         new Envelope(cutX, env.getMaxX() + 1.0, env.getMinY() - 1.0, env.getMaxY() + 1.0))), vertical);
-                if (vertical.size() > 1) {
+                if (madeSplitProgress(vertical, holesBefore)) {
                     queue.addAll(vertical);
                     continue;
                 }
@@ -167,21 +179,13 @@ public final class PlotGeometry {
                         new Envelope(env.getMinX() - 1.0, env.getMaxX() + 1.0, env.getMinY() - 1.0, cutY))), horizontal);
                 collectPolygons(poly.intersection(FACTORY.toGeometry(
                         new Envelope(env.getMinX() - 1.0, env.getMaxX() + 1.0, cutY, env.getMaxY() + 1.0))), horizontal);
-                if (!horizontal.isEmpty()) {
+                if (madeSplitProgress(horizontal, holesBefore)) {
                     queue.addAll(horizontal);
-                } else if (!vertical.isEmpty()) {
-                    queue.addAll(vertical);
                 } else {
                     List<Point> fallback = points(poly.getExteriorRing());
                     if (fallback.size() >= 3) {
                         result.add(fallback);
                     }
-                }
-            }
-            while (!queue.isEmpty()) {
-                List<Point> fallback = points(queue.poll().getExteriorRing());
-                if (fallback.size() >= 3) {
-                    result.add(fallback);
                 }
             }
             return result.isEmpty() ? List.of(footprint.outline()) : List.copyOf(result);
@@ -190,11 +194,28 @@ public final class PlotGeometry {
         }
     }
 
+    private static boolean madeSplitProgress(List<Polygon> pieces, int holesBefore) {
+        if (pieces.isEmpty()) {
+            return false;
+        }
+        if (pieces.size() > 1) {
+            return true;
+        }
+        return pieces.getFirst().getNumInteriorRing() < holesBefore;
+    }
+
     private static void collectPolygons(Geometry geometry, List<Polygon> out) {
+        if (geometry.isEmpty()) {
+            return;
+        }
+        if (geometry instanceof Polygon polygon) {
+            out.add(polygon);
+            return;
+        }
         for (int i = 0; i < geometry.getNumGeometries(); i++) {
             Geometry part = geometry.getGeometryN(i);
-            if (part instanceof Polygon polygon && !polygon.isEmpty()) {
-                out.add(polygon);
+            if (part != geometry) {
+                collectPolygons(part, out);
             }
         }
     }
@@ -206,11 +227,15 @@ public final class PlotGeometry {
     }
 
     private static LinearRing toRing(List<Point> ring) {
-        Coordinate[] coords = new Coordinate[ring.size() + 1];
-        for (int i = 0; i < ring.size(); i++) {
+        int count = ring.size();
+        if (count > 1 && ring.getFirst().equals(ring.getLast())) {
+            count--;
+        }
+        Coordinate[] coords = new Coordinate[count + 1];
+        for (int i = 0; i < count; i++) {
             coords[i] = new Coordinate(ring.get(i).x(), ring.get(i).z());
         }
-        coords[ring.size()] = coords[0];
+        coords[count] = coords[0];
         return FACTORY.createLinearRing(coords);
     }
 

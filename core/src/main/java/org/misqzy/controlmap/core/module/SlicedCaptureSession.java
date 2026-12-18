@@ -25,8 +25,9 @@ public final class SlicedCaptureSession<R, S> implements CaptureSession {
 
     @Override
     public boolean advance(int maxEntries, long deadlineNanos) {
+        int limit = Math.max(1, maxEntries);
         int processed = 0;
-        while (iterator.hasNext() && processed < maxEntries) {
+        while (iterator.hasNext() && processed < limit) {
             R raw = iterator.next();
             if (raw != null) {
                 S mapped = mapper.apply(raw);

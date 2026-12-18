@@ -98,12 +98,13 @@ public final class ManagedYamlConfig {
 
         int fileVersion = loaded.contains(VERSION_KEY, true) ? loaded.getInt(VERSION_KEY, 0) : 0;
         boolean dirty = false;
+        boolean versionMigrated = currentVersion > 0 && fileVersion < currentVersion;
         List<String> appliedDescriptions = new ArrayList<>();
 
-        if (currentVersion > 0 && fileVersion < currentVersion) {
-            int activeVersion = fileVersion;
+        if (versionMigrated) {
+            int activeVersion = Math.max(0, fileVersion);
             for (YamlMigration step : migrations) {
-                if (step.fromVersion() >= activeVersion && step.toVersion() <= currentVersion) {
+                if (step.fromVersion() == activeVersion && step.toVersion() <= currentVersion) {
                     step.migrate(loaded);
                     appliedDescriptions.add(step.description());
                     activeVersion = step.toVersion();
@@ -124,14 +125,14 @@ public final class ManagedYamlConfig {
         }
 
         if (warnUnknownTopLevelKeys && logger != null) {
-            warnUnknownKeys(loaded, defaults);
+            warnUnknownKeys(loaded, defaults, logger);
         }
 
         Path backupPath = null;
         if (dirty) {
             ensureSectionComments(loaded, defaults);
             if (backupManager != null) {
-                String reason = fileVersion != currentVersion
+                String reason = versionMigrated
                         ? "v" + fileVersion + "-to-v" + currentVersion
                         : "defaults-sync";
                 backupPath = backupManager.backupFileBeforeMigration(file, reason, logger).orElse(null);
@@ -139,7 +140,7 @@ public final class ManagedYamlConfig {
             AtomicFiles.writeString(file, loaded.saveToString(), true);
             if (logger != null) {
                 StringBuilder summary = new StringBuilder("Migrated ").append(displayPath(file));
-                if (fileVersion != currentVersion) {
+                if (versionMigrated) {
                     summary.append(" (v").append(fileVersion).append(" -> v").append(currentVersion).append(")");
                 }
                 if (addedDefaults > 0) {
@@ -217,7 +218,7 @@ public final class ManagedYamlConfig {
         return false;
     }
 
-    private void warnUnknownKeys(YamlConfiguration loaded, YamlConfiguration defaults) {
+    private void warnUnknownKeys(YamlConfiguration loaded, YamlConfiguration defaults, Logger targetLogger) {
         Set<String> knownTopLevel = defaults.getKeys(false);
         for (String key : loaded.getKeys(false)) {
             if (key.equals(VERSION_KEY) || knownTopLevel.contains(key)) {
@@ -226,7 +227,7 @@ public final class ManagedYamlConfig {
             if (matchesAnyPrefix(key, skipDefaultSyncPrefixes) || matchesAnyPrefix(key, preserveExistingSectionPrefixes)) {
                 continue;
             }
-            logger.warning("Unknown top-level key '" + key + "' in " + displayPath(file)
+            targetLogger.warning("Unknown top-level key '" + key + "' in " + displayPath(file)
                     + " (check for typos or deprecated options)");
         }
     }

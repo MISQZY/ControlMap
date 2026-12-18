@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 public final class WildcardMatcher {
     private WildcardMatcher() {}
 
-    public static List<Pattern> compile(List<String> raw) {
+    public static List<Pattern> compile(@Nullable List<String> raw) {
         if (raw == null || raw.isEmpty()) {
             return List.of();
         }
@@ -23,18 +23,25 @@ public final class WildcardMatcher {
             }
             StringBuilder regex = new StringBuilder("^");
             String trimmed = item.strip();
+            boolean prevStar = false;
             for (int i = 0; i < trimmed.length(); i++) {
                 char c = trimmed.charAt(i);
                 if (c == '*') {
-                    regex.append(".*");
-                } else if (c == '?') {
-                    regex.append('.');
+                    if (!prevStar) {
+                        regex.append(".*");
+                        prevStar = true;
+                    }
                 } else {
-                    regex.append(Pattern.quote(String.valueOf(c)));
+                    prevStar = false;
+                    if (c == '?') {
+                        regex.append('.');
+                    } else {
+                        regex.append(Pattern.quote(String.valueOf(c)));
+                    }
                 }
             }
             regex.append('$');
-            result.add(Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE));
+            result.add(Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
         }
         return List.copyOf(result);
     }

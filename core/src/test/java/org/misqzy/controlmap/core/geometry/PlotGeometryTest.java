@@ -76,6 +76,35 @@ class PlotGeometryTest {
         assertTrue(PlotGeometry.splitHoles(new Footprint(List.of(new Point(0, 0), new Point(1, 1)), List.of())).isEmpty());
     }
 
+    @Test
+    void splitHolesHandlesManyHolesAndPreClosedRingsWithoutFillingHoles() {
+        // 40 holes arranged in a 5x8 grid inside a large claimed rectangle (15x21 cells = 315 - 40 = 275 cells).
+        Set<Cell> cells = new HashSet<>();
+        for (int x = 0; x < 17; x++) {
+            for (int z = 0; z < 11; z++) {
+                boolean isHole = (x % 2 == 1) && (z % 2 == 1);
+                if (!isHole) {
+                    cells.add(new Cell(x, z));
+                }
+            }
+        }
+        Footprint swissCheese = PlotGeometry.merge(cells, 10).getFirst();
+        assertEquals(40, swissCheese.holes().size());
+        double expectedArea = cells.size() * 100.0;
+
+        List<List<Point>> parts = PlotGeometry.splitHoles(swissCheese);
+        double totalArea = parts.stream().mapToDouble(PlotGeometryTest::polygonArea).sum();
+        assertEquals(expectedArea, totalArea, 0.01);
+
+        // Pre-closed outline & hole rings should not fail or duplicate closing coordinates.
+        List<Point> closedOutline = List.of(
+                new Point(0, 0), new Point(0, 30), new Point(30, 30), new Point(30, 0), new Point(0, 0));
+        List<Point> closedHole = List.of(
+                new Point(10, 10), new Point(20, 10), new Point(20, 20), new Point(10, 20), new Point(10, 10));
+        List<List<Point>> closedParts = PlotGeometry.splitHoles(new Footprint(closedOutline, List.of(closedHole)));
+        assertEquals(800.0, closedParts.stream().mapToDouble(PlotGeometryTest::polygonArea).sum(), 0.01);
+    }
+
     private static double polygonArea(List<Point> ring) {
         double area = 0.0;
         for (int i = 0; i < ring.size(); i++) {

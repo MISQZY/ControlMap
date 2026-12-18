@@ -2,14 +2,22 @@ package org.misqzy.controlmap.core.util;
 
 import java.util.Locale;
 import java.util.OptionalDouble;
+import java.util.regex.Pattern;
 
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
 @UtilityClass
 public final class ColorUtil {
+    private static final Pattern HEX_WITH_HASH = Pattern.compile("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?");
+    private static final Pattern HEX_BODY = Pattern.compile("[0-9a-fA-F]{6}([0-9a-fA-F]{2})?");
+
     public static OptionalDouble embeddedOpacity(@Nullable Object value) {
-        if (!(value instanceof String text) || !text.matches("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")) {
+        if (!(value instanceof String raw)) {
+            return OptionalDouble.empty();
+        }
+        String text = raw.strip();
+        if (!HEX_WITH_HASH.matcher(text).matches()) {
             return OptionalDouble.empty();
         }
         return OptionalDouble.of(text.length() == 9 ? Integer.parseInt(text.substring(7), 16) / 255.0 : 1.0);
@@ -23,7 +31,7 @@ public final class ColorUtil {
         if (trimmed.startsWith("#")) {
             trimmed = trimmed.substring(1);
         }
-        if (trimmed.matches("[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")) {
+        if (HEX_BODY.matcher(trimmed).matches()) {
             return Integer.parseInt(trimmed.substring(0, 6), 16);
         }
         return fallback;

@@ -3,7 +3,6 @@ package org.misqzy.controlmap.core.config;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -47,11 +46,18 @@ public final class SafeDataFile {
             if (Files.isRegularFile(backupFile)) {
                 try {
                     T recovered = reader.read(backupFile);
+                    try {
+                        AtomicFiles.writeBytes(file, Files.readAllBytes(backupFile), true);
+                    } catch (IOException ignored) {
+                        // Best-effort restore of missing primary file.
+                    }
                     if (logger != null) {
                         logger.warning("Primary data file " + file.getFileName()
                                 + " was missing; recovered from " + backupFile.getFileName());
                     }
                     return new LoadOutcome<>(recovered, true);
+                } catch (RuntimeException programmingError) {
+                    throw programmingError;
                 } catch (Exception ignored) {
                     // Fall through to emptyValue if backup is also unusable.
                 }
@@ -61,12 +67,14 @@ public final class SafeDataFile {
 
         try {
             return new LoadOutcome<>(reader.read(file), false);
+        } catch (RuntimeException programmingError) {
+            throw programmingError;
         } catch (Exception primaryFailure) {
             quarantinePrimary(primaryFailure);
             if (Files.isRegularFile(backupFile)) {
                 try {
                     T recovered = reader.read(backupFile);
-                    Files.copy(backupFile, file, StandardCopyOption.REPLACE_EXISTING);
+                    AtomicFiles.writeBytes(file, Files.readAllBytes(backupFile), true);
                     if (logger != null) {
                         logger.warning("Recovered " + file.getFileName() + " from rolling backup "
                                 + backupFile.getFileName() + " after load failure");
@@ -86,16 +94,12 @@ public final class SafeDataFile {
     }
 
     /**
-     * Copies the existing primary file to {@code .bak} before atomically writing {@code content}.
+     * Copies the existing primary file to {@code .bak} atomically before atomically writing {@code content}.
      */
     public void saveAtomically(CharSequence content) throws IOException {
         if (Files.isRegularFile(file)) {
             try {
-                Path parent = backupFile.getParent();
-                if (parent != null) {
-                    Files.createDirectories(parent);
-                }
-                Files.copy(file, backupFile, StandardCopyOption.REPLACE_EXISTING);
+                AtomicFiles.writeBytes(backupFile, Files.readAllBytes(file), true);
             } catch (IOException exception) {
                 if (logger != null) {
                     logger.log(Level.FINE, "Could not refresh rolling backup " + backupFile.getFileName(), exception);

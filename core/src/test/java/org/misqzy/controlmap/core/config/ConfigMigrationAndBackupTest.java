@@ -172,5 +172,50 @@ class ConfigMigrationAndBackupTest {
         assertEquals(List.of("First"), outcome.data());
         // Primary file was also restored from .bak.
         assertTrue(Files.readString(safeFile.file(), StandardCharsets.UTF_8).contains("First"));
+
+        // Missing primary file recovers from .bak and restores primary on disk.
+        Files.delete(safeFile.file());
+        var missingOutcome = safeFile.loadWithRecovery(source -> {
+            YamlConfiguration yaml = new YamlConfiguration();
+            yaml.load(source.toFile());
+            return List.of(yaml.getString("pois.p1.name", ""));
+        }, List.of());
+        assertTrue(missingOutcome.recoveredFromBackup());
+        assertEquals(List.of("First"), missingOutcome.data());
+        assertTrue(Files.isRegularFile(safeFile.file()));
+
+        // RuntimeException in reader is rethrown without quarantining the primary file.
+        assertThrows(IllegalStateException.class, () -> safeFile.loadWithRecovery(source -> {
+            throw new IllegalStateException("bug in reader");
+        }, List.of()));
+    }
+
+    @Test
+    void skipsNonContiguousMigrationStepsAndHandlesDowngradedVersionWithoutFalseMigration(@TempDir Path dataDir) throws Exception {
+        BackupManager backups = new BackupManager(dataDir, true, 10);
+        Path cfg = dataDir.resolve("config.yaml");
+        Files.writeString(cfg, "config-version: 1\nrefresh-ticks: 100\n", StandardCharsets.UTF_8);
+
+        boolean[] skippedStepRan = {false};
+        YamlMigration v2ToV3 = YamlMigration.of(2, 3, "should not run on v1 without 1->2",
+                yaml -> skippedStepRan[0] = true);
+        var res = ManagedYamlConfig.builder(cfg, ConfigMigrationAndBackupTest.class, "test-config.yaml")
+                .currentVersion(3)
+                .migration(v2ToV3)
+                .backupManager(backups)
+                .logger(LOGGER)
+                .load();
+        assertFalse(skippedStepRan[0]);
+        assertEquals(3, res.config().getInt("config-version"));
+
+        // Newer config on older plugin version preserves config-version and does not log v3 -> v2 migration.
+        Files.writeString(cfg, "config-version: 5\nrefresh-ticks: 100\n", StandardCharsets.UTF_8);
+        var downgrade = ManagedYamlConfig.builder(cfg, ConfigMigrationAndBackupTest.class, "test-config.yaml")
+                .currentVersion(2)
+                .backupManager(backups)
+                .logger(LOGGER)
+                .load();
+        assertEquals(5, downgrade.config().getInt("config-version"));
+        assertTrue(downgrade.backupPath() == null || downgrade.backupPath().toString().contains("defaults-sync"));
     }
 }

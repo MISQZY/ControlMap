@@ -24,7 +24,8 @@ public final class AtomicFiles {
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        Path temporary = Files.createTempFile(parent, normalized.getFileName().toString(), ".tmp");
+        String prefix = "." + normalized.getFileName().toString() + ".";
+        Path temporary = Files.createTempFile(parent, prefix, ".tmp");
         try {
             Files.write(temporary, content);
             if (!replaceExisting) {
@@ -37,7 +38,11 @@ public final class AtomicFiles {
                 Files.move(temporary, normalized, StandardCopyOption.REPLACE_EXISTING);
             }
         } finally {
-            Files.deleteIfExists(temporary);
+            try {
+                Files.deleteIfExists(temporary);
+            } catch (IOException ignored) {
+                // Do not mask primary exception during cleanup.
+            }
         }
     }
 }

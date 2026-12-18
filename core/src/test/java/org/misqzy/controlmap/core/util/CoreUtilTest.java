@@ -215,5 +215,30 @@ class CoreUtilTest {
             }
         });
         assertEquals("after-close", Files.readString(postCloseTarget));
+
+        // Unicode case-insensitive wildcards, consecutive star collapse, NaN/Inf prices, short AtomicFiles name.
+        var unicodePatterns = WildcardMatcher.compile(List.of("город_*", "***тест***"));
+        assertTrue(WildcardMatcher.matchesAny(unicodePatterns, "ГОРОД_Москва"));
+        assertTrue(WildcardMatcher.matchesAny(unicodePatterns, "мой_ТЕСТ_1"));
+        assertEquals("", PopupTemplateRenderer.formatPrice(Double.NaN));
+        assertEquals("", PopupTemplateRenderer.formatPrice(Double.POSITIVE_INFINITY));
+        assertEquals(1.0, ColorUtil.embeddedOpacity(" #112233 ").orElseThrow(), 0.001);
+        Path shortName = directory.resolve("a");
+        AtomicFiles.writeString(shortName, "ok", true);
+        assertEquals("ok", Files.readString(shortName));
+
+        // ReflectiveAccess on package-private/private implementation of a public interface.
+        CharSequence privateImpl = new PrivateCharSeq("hello");
+        assertEquals(5, ReflectiveAccess.invokeNoArg(privateImpl, "length"));
+        assertEquals('e', ReflectiveAccess.invokeWithArg(privateImpl, "charAt", int.class, 1));
+    }
+
+    private static final class PrivateCharSeq implements CharSequence {
+        private final String s;
+        private PrivateCharSeq(String s) { this.s = s; }
+        @Override public int length() { return s.length(); }
+        @Override public char charAt(int index) { return s.charAt(index); }
+        @Override public CharSequence subSequence(int start, int end) { return s.subSequence(start, end); }
+        @Override public String toString() { return s; }
     }
 }

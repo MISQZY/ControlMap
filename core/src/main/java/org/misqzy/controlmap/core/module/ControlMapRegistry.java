@@ -46,12 +46,15 @@ public final class ControlMapRegistry {
                     break;
                 }
                 ServiceLoader.Provider<T> provider = iterator.next();
-                Class<? extends T> type = provider.type();
                 T instance = provider.get();
-                registrar.register(instance.id(), () -> instantiate(type));
+                registrar.register(instance.id(), provider::get);
             } catch (ServiceConfigurationError | LinkageError error) {
                 if (logger != null) {
                     logger.log(Level.FINE, "Skipped optional ControlMap service provider for " + serviceType.getSimpleName(), error);
+                }
+            } catch (RuntimeException error) {
+                if (logger != null) {
+                    logger.log(Level.WARNING, "Failed to load ControlMap service provider for " + serviceType.getSimpleName(), error);
                 }
             }
         }
@@ -95,12 +98,20 @@ public final class ControlMapRegistry {
         return removed;
     }
 
-    public synchronized Collection<TerritorySourceModule> createSources() {
-        return sources.values().stream().map(Supplier::get).toList();
+    public Collection<TerritorySourceModule> createSources() {
+        Collection<Supplier<TerritorySourceModule>> factories;
+        synchronized (this) {
+            factories = java.util.List.copyOf(sources.values());
+        }
+        return factories.stream().map(Supplier::get).toList();
     }
 
-    public synchronized Collection<MapPlatformModule> createMapPlatforms() {
-        return maps.values().stream().map(Supplier::get).toList();
+    public Collection<MapPlatformModule> createMapPlatforms() {
+        Collection<Supplier<MapPlatformModule>> factories;
+        synchronized (this) {
+            factories = java.util.List.copyOf(maps.values());
+        }
+        return factories.stream().map(Supplier::get).toList();
     }
 
     public synchronized Map<String, Supplier<TerritorySourceModule>> sourceFactories() {
@@ -123,14 +134,6 @@ public final class ControlMapRegistry {
             throw new IllegalArgumentException("Module id must not be blank");
         }
         return id.strip().toLowerCase(Locale.ROOT);
-    }
-
-    private static <T> T instantiate(Class<? extends T> type) {
-        try {
-            return type.getDeclaredConstructor().newInstance();
-        } catch (ReflectiveOperationException exception) {
-            throw new IllegalStateException("Could not instantiate module " + type.getName(), exception);
-        }
     }
 
     @FunctionalInterface
