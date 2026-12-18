@@ -59,4 +59,20 @@ class SquaremapPlatformModuleTest {
         backend.syncLayer(provider, null);
         assertTrue(provider.registeredMarkers().isEmpty());
     }
+
+    @Test
+    void passesAnchorAndTooltipAnchorInCorrectOrderAndDistinguishesAreaAndPointKeys() {
+        var iconSpec = new org.misqzy.controlmap.core.model.IconSpec(
+                "statue", "control-map/poi/statue.png", 16, 32, 32, 32);
+        var point = new org.misqzy.controlmap.core.model.PointMarkerData(
+                "statue-1", 10.5, 64.0, -20.5, iconSpec, "<b>Hero</b>", "<b>Hero</b>", "<b>Hero</b>");
+        var iconMarker = SquaremapBackend.buildIconMarker(point, SquaremapBackend.iconKey("statue"), 16, 16);
+
+        assertEquals(xyz.jpenilla.squaremap.api.Point.of(16.0, 32.0), iconMarker.anchor());
+        assertEquals(xyz.jpenilla.squaremap.api.Point.of(0.0, -16.0), iconMarker.tooltipAnchor());
+        assertEquals(32, iconMarker.sizeX());
+        assertEquals(32, iconMarker.sizeZ());
+        assertEquals("&lt;b&gt;Hero&lt;/b&gt;", iconMarker.markerOptions().hoverTooltip());
+        assertNotEquals(SquaremapBackend.areaMarkerKey("x"), SquaremapBackend.pointMarkerKey("x"));
+    }
 }
