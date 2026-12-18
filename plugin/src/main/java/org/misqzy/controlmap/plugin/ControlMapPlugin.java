@@ -753,11 +753,12 @@ public final class ControlMapPlugin extends JavaPlugin {
             case "lands" -> 5;
             case "husktowns" -> 6;
             case "factions" -> 7;
-            case "skyblock" -> 8;
-            case "warps" -> 9;
-            case "shops" -> 10;
-            case "banners" -> 11;
-            default -> 12;
+            case "plotsquared" -> 8;
+            case "skyblock" -> 9;
+            case "warps" -> 10;
+            case "shops" -> 11;
+            case "banners" -> 12;
+            default -> 13;
         };
     }
 

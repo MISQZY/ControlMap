@@ -1,0 +1,34 @@
+# Configuration schema version (managed automatically by ControlMap).
+config-version: 1
+
+# Show the ControlMap layers toolbar dropdown on BlueMap when PlotSquared is active.
+toolbar-button: true
+
+# Additional worlds excluded from PlotSquared plot overlays.
+ignored-worlds: []
+
+# Maximum number of trusted/member names shown in the popup (0 shows all).
+member-list-limit: 12
+
+layer:
+  name: plotsquared.layer.name
+  hidden-by-default: false
+  sorting: 48
+  render-order: 15
+  depth-test: false
+  height:
+    mode: fixed
+    level: 64
+    offset: 0.25
+  style:
+    # owner, plot, or fixed
+    color-source: owner
+    line:
+      color: '#8B5CF6'
+      width: 2
+      opacity: 1.0
+    fill:
+      color: '#8B5CF6'
+      opacity: 0.22
+  marker-label: plotsquared.layer.marker-label
+  popup: plotsquared.layer.popup

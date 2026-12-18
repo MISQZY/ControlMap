@@ -11,6 +11,7 @@ groups:
   lands: Lands
   husktowns: HuskTowns
   factions: Factions
+  plotsquared: PlotSquared
   skyblock: SkyBlock
   warps: Warps
   shops: Player Shops
@@ -23,6 +24,7 @@ modules:
   lands: Lands
   husktowns: HuskTowns
   factions: Factions
+  plotsquared: PlotSquared
   skyblock: SkyBlock
   warps: Warps
   shops: Player Shops
@@ -353,3 +355,8 @@ factions:
     name: Factions
     marker-label: '{tag}'
     popup: '<strong>{tag}</strong>{{#description}}<br>{description}{{/description}}{{#leader}}<br>Leader: {leader}{{/leader}}{{#members}}<br>Members: {members} · Power: {power}/{power-max}{{/members}}<br>Claims: {chunks}'
+plotsquared:
+  layer:
+    name: Plots
+    marker-label: '{name}'
+    popup: '<strong>{name}</strong><br>Plot: {plot-id}<br>Owner: {owner}{{#trusted}}<br>Trusted: {trusted}{{/trusted}}<br>World: {world}'

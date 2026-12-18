@@ -11,6 +11,7 @@ groups:
   lands: Lands
   husktowns: HuskTowns
   factions: Factions
+  plotsquared: PlotSquared
   skyblock: SkyBlock
   warps: Варпы
   shops: Магазины игроков
@@ -23,6 +24,7 @@ modules:
   lands: Земли (Lands)
   husktowns: Города (HuskTowns)
   factions: Фракции (Factions)
+  plotsquared: Участки (PlotSquared)
   skyblock: Острова (SkyBlock)
   warps: Варпы
   shops: Магазины игроков
@@ -353,3 +355,8 @@ factions:
     name: Фракции (Factions)
     marker-label: '{tag}'
     popup: '<strong>{tag}</strong>{{#description}}<br>{description}{{/description}}{{#leader}}<br>Лидер: {leader}{{/leader}}{{#members}}<br>Участники: {members} · Сила: {power}/{power-max}{{/members}}<br>Чанки: {chunks}'
+plotsquared:
+  layer:
+    name: Участки (PlotSquared)
+    marker-label: '{name}'
+    popup: '<strong>{name}</strong><br>Участок: {plot-id}<br>Владелец: {owner}{{#trusted}}<br>Доверенные: {trusted}{{/trusted}}<br>Мир: {world}'

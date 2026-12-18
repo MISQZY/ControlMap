@@ -32,6 +32,7 @@ include(
     "source-lands",
     "source-husktowns",
     "source-factions",
+    "source-plotsquared",
     "map-bluemap",
     "map-squaremap",
     "map-pl3xmap",
