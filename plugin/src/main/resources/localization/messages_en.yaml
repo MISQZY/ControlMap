@@ -26,6 +26,9 @@ toolbar:
   search: Search ControlMap markers
   search-placeholder: Search towns, POIs, regions...
   search-empty: No matching markers
+  search-all: All
+  copy-tp: Copy /tp command
+  copied: Copied!
 commands:
   usage: '<fcolor:1>Usage: <fcolor:2>/cm reload<fcolor:1>, <fcolor:2>/cm rescan<fcolor:1>, <fcolor:2>/cm status<fcolor:1>, <fcolor:2>/cm modules<fcolor:1>, <fcolor:2>/cm backup <fcolor:1>or <fcolor:2>/cm debug <name>'
   no-permission: '<fcolor:1>You do not have permission to use this <fcolor:2>ControlMap <fcolor:1>command.'

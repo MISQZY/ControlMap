@@ -34,8 +34,10 @@
     let searchButton = null;
     let searchPanel = null;
     let searchInput = null;
+    let searchFilters = null;
     let searchResults = null;
     let searchOpen = false;
+    let searchModuleFilter = "";
     let searchEntriesCache = null;
     let searchEntriesLocale = "";
     let searchEntriesSetsRef = null;
@@ -402,13 +404,18 @@
             }
         });
 
+        const filters = document.createElement("div");
+        filters.className = "control-map-search-filters";
+        filters.hidden = true;
+
         const list = document.createElement("div");
         list.className = "control-map-search-results";
 
-        panel.append(input, list);
+        panel.append(input, filters, list);
         searchButton = trigger;
         searchPanel = panel;
         searchInput = input;
+        searchFilters = filters;
         searchResults = list;
     }
 
@@ -505,6 +512,70 @@
         updateControls();
     }
 
+    function copyTextToClipboard(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            return navigator.clipboard.writeText(text).catch(() => fallbackCopyText(text));
+        }
+        return Promise.resolve(fallbackCopyText(text));
+    }
+
+    function fallbackCopyText(text) {
+        try {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.append(area);
+            area.select();
+            document.execCommand("copy");
+            area.remove();
+        } catch {
+            // Ignore clipboard errors in restricted contexts.
+        }
+    }
+
+    function renderSearchFilters(locale, entries) {
+        if (!searchFilters) {
+            return;
+        }
+        const moduleIds = [];
+        const seen = new Set();
+        for (const entry of entries) {
+            if (entry.moduleId && !seen.has(entry.moduleId)) {
+                seen.add(entry.moduleId);
+                moduleIds.push(entry.moduleId);
+            }
+        }
+        if (searchModuleFilter && !seen.has(searchModuleFilter)) {
+            searchModuleFilter = "";
+        }
+        if (moduleIds.length <= 1) {
+            searchFilters.hidden = true;
+            searchFilters.replaceChildren();
+            return;
+        }
+        searchFilters.hidden = false;
+        searchFilters.replaceChildren();
+        const addChip = (id, text) => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "control-map-search-chip";
+            chip.setAttribute("aria-pressed", String(searchModuleFilter === id));
+            chip.textContent = text;
+            chip.addEventListener("click", () => {
+                searchModuleFilter = id;
+                renderSearchResults();
+            });
+            searchFilters.append(chip);
+        };
+        const allLabel = translated("toolbar.search-all.", locale) || labels.get("toolbar.search-all.en") || "All";
+        addChip("", allLabel);
+        for (const id of moduleIds) {
+            addChip(id, moduleLabel(id, locale));
+        }
+    }
+
     function renderSearchResults() {
         if (!searchResults || !searchInput) {
             return;
@@ -520,10 +591,16 @@
             searchEntriesSetsRef = currentSets;
             searchEntriesMapId = currentMapId;
         }
-        const filtered = query
-            ? searchEntriesCache.filter(e => e.lower.includes(query) || e.layerName.toLowerCase().includes(query))
+        renderSearchFilters(locale, searchEntriesCache);
+        const byModule = searchModuleFilter
+            ? searchEntriesCache.filter(e => e.moduleId === searchModuleFilter)
             : searchEntriesCache;
-        const matches = filtered.slice().sort((a, b) => a.label.localeCompare(b.label)).slice(0, 12);
+        const filtered = query
+            ? byModule.filter(e => e.lower.includes(query)
+                || e.layerName.toLowerCase().includes(query)
+                || moduleLabel(e.moduleId, locale).toLowerCase().includes(query))
+            : byModule;
+        const matches = filtered.slice().sort((a, b) => a.label.localeCompare(b.label)).slice(0, 16);
         searchResults.replaceChildren();
         if (!matches.length) {
             const empty = document.createElement("div");
@@ -533,19 +610,56 @@
             searchResults.append(empty);
             return;
         }
+        const copyTitle = translated("toolbar.copy-tp.", locale) || labels.get("toolbar.copy-tp.en") || "Copy /tp command";
+        const copiedTitle = translated("toolbar.copied.", locale) || labels.get("toolbar.copied.en") || "Copied!";
         for (const entry of matches) {
+            const row = document.createElement("div");
+            row.className = "control-map-search-row";
+
             const item = document.createElement("button");
             item.type = "button";
             item.className = "control-map-search-item";
+
             const nameSpan = document.createElement("span");
             nameSpan.className = "control-map-search-name";
             nameSpan.textContent = entry.label;
+
+            const metaSpan = document.createElement("span");
+            metaSpan.className = "control-map-search-meta";
+
+            const coordsSpan = document.createElement("span");
+            coordsSpan.className = "control-map-search-coords";
+            coordsSpan.textContent = Math.round(entry.x) + ", " + Math.round(entry.z);
+
             const layerSpan = document.createElement("span");
             layerSpan.className = "control-map-search-layer";
             layerSpan.textContent = entry.layerName;
-            item.append(nameSpan, layerSpan);
+
+            metaSpan.append(coordsSpan, layerSpan);
+            item.append(nameSpan, metaSpan);
             item.addEventListener("click", () => focusMarkerEntry(entry));
-            searchResults.append(item);
+
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "control-map-search-copy";
+            copyBtn.title = copyTitle;
+            copyBtn.setAttribute("aria-label", copyTitle);
+            copyBtn.textContent = "TP";
+            copyBtn.addEventListener("click", event => {
+                event.stopPropagation();
+                const cmd = "/tp " + Math.round(entry.x) + " " + Math.round(entry.y) + " " + Math.round(entry.z);
+                copyTextToClipboard(cmd).then(() => {
+                    copyBtn.textContent = "✓";
+                    copyBtn.title = copiedTitle;
+                    window.setTimeout(() => {
+                        copyBtn.textContent = "TP";
+                        copyBtn.title = copyTitle;
+                    }, 1200);
+                });
+            });
+
+            row.append(item, copyBtn);
+            searchResults.append(row);
         }
     }
 
@@ -557,7 +671,9 @@
             searchButton = null;
             searchPanel = null;
             searchInput = null;
+            searchFilters = null;
             searchResults = null;
+            searchModuleFilter = "";
         }
     }
 

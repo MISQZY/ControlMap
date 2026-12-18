@@ -724,7 +724,10 @@ public final class ControlMapPlugin extends JavaPlugin {
                 "show", localization.translations("toolbar.show"),
                 "search", localization.translations("toolbar.search"),
                 "search-placeholder", localization.translations("toolbar.search-placeholder"),
-                "search-empty", localization.translations("toolbar.search-empty")
+                "search-empty", localization.translations("toolbar.search-empty"),
+                "search-all", localization.translations("toolbar.search-all"),
+                "copy-tp", localization.translations("toolbar.copy-tp"),
+                "copied", localization.translations("toolbar.copied")
         );
         return new FrameMetadata(layers, icons, immutableGroups, moduleTranslations, toolbarTranslations, toolbarButton);
     }

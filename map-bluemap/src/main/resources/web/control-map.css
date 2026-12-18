@@ -52,6 +52,8 @@
 .control-map-module-row:focus-visible,
 .control-map-layers-footer:focus-visible,
 .control-map-search-item:focus-visible,
+.control-map-search-chip:focus-visible,
+.control-map-search-copy:focus-visible,
 .control-map-search-input:focus-visible {
     outline: 2px solid var(--theme-fg);
     outline-offset: -2px;
@@ -208,6 +210,36 @@
     font: inherit;
 }
 
+.control-map-search-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25em;
+    margin-top: 0.38em;
+}
+
+.control-map-search-chip {
+    appearance: none;
+    padding: 0.18em 0.5em;
+    border: 1px solid var(--theme-bg-light, rgba(128, 128, 128, 0.35));
+    border-radius: 999px;
+    background: transparent;
+    color: var(--theme-fg-light);
+    font: inherit;
+    font-size: 0.78em;
+    cursor: pointer;
+}
+
+.control-map-search-chip:hover {
+    background: var(--theme-bg-hover);
+    color: var(--theme-fg);
+}
+
+.control-map-search-chip[aria-pressed="true"] {
+    background: var(--theme-switch-button-on, var(--theme-bg-hover));
+    border-color: var(--theme-switch-button-on, var(--theme-fg));
+    color: var(--theme-fg);
+}
+
 .control-map-search-results {
     display: flex;
     flex-direction: column;
@@ -217,13 +249,20 @@
     overflow-y: auto;
 }
 
+.control-map-search-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25em;
+}
+
 .control-map-search-item {
     appearance: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.6em;
-    width: 100%;
+    gap: 0.5em;
+    flex: 1 1 auto;
+    min-width: 0;
     padding: 0.4em 0.55em;
     border: 0;
     border-radius: 3px;
@@ -244,10 +283,42 @@
     white-space: nowrap;
 }
 
+.control-map-search-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45em;
+    flex-shrink: 0;
+}
+
+.control-map-search-coords {
+    font-size: 0.76em;
+    font-variant-numeric: tabular-nums;
+    color: var(--theme-fg-light);
+    opacity: 0.8;
+}
+
 .control-map-search-layer {
     flex-shrink: 0;
     font-size: 0.8em;
     color: var(--theme-fg-light);
+}
+
+.control-map-search-copy {
+    appearance: none;
+    flex-shrink: 0;
+    padding: 0.25em 0.42em;
+    border: 1px solid var(--theme-bg-light, rgba(128, 128, 128, 0.3));
+    border-radius: 3px;
+    background: transparent;
+    color: var(--theme-fg-light);
+    font: inherit;
+    font-size: 0.72em;
+    cursor: pointer;
+}
+
+.control-map-search-copy:hover {
+    background: var(--theme-bg-hover);
+    color: var(--theme-fg);
 }
 
 .control-map-search-empty {

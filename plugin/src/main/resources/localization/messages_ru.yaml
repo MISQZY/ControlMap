@@ -26,6 +26,9 @@ toolbar:
   search: Поиск меток ControlMap
   search-placeholder: Поиск городов, POI, регионов...
   search-empty: Ничего не найдено
+  search-all: Все
+  copy-tp: Скопировать /tp
+  copied: Скопировано!
 commands:
   usage: '<fcolor:1>Команды: <fcolor:2>/cm reload<fcolor:1>, <fcolor:2>/cm rescan<fcolor:1>, <fcolor:2>/cm status<fcolor:1>, <fcolor:2>/cm modules<fcolor:1>, <fcolor:2>/cm backup <fcolor:1>и <fcolor:2>/cm debug <имя>'
   no-permission: '<fcolor:1>Недостаточно прав для этой команды <fcolor:2>ControlMap<fcolor:1>.'
