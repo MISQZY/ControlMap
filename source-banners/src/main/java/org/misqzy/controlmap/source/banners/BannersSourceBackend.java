@@ -215,9 +215,7 @@ final class BannersSourceBackend implements Listener {
             }
             return;
         }
-        String customName = block.getState() instanceof Nameable nameable && nameable.getCustomName() != null
-                ? stripColor(nameable.getCustomName())
-                : null;
+        String customName = extractNameableCustomName(block);
         String color = extractBannerColor(block.getType());
         String label = customName != null && !customName.isBlank() ? customName : defaultBannerLabel(color);
         addMarker(player, BannerMarker.Kind.BANNER, block, label, null, color);
@@ -233,7 +231,7 @@ final class BannersSourceBackend implements Listener {
         Player player = event.getPlayer();
         String id = BannerMarker.blockId(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
         BannerMarker existing = registry.get(id);
-        String[] lines = event.getLines();
+        String[] lines = extractSignLines(event);
         if (lines.length == 0 || !cfg.matchesSignTag(stripColor(lines[0]))) {
             if (existing != null) {
                 removeByBlock(block);
@@ -630,6 +628,24 @@ final class BannersSourceBackend implements Listener {
         return Optional.empty();
     }
 
+    @SuppressWarnings("deprecation") // Cross-server Bukkit API (Component getters are Paper-only).
+    private static @Nullable String extractNameableCustomName(Block block) {
+        if (block.getState() instanceof Nameable nameable) {
+            String raw = nameable.getCustomName();
+            if (raw != null) {
+                String clean = stripColor(raw);
+                return clean.isBlank() ? null : clean;
+            }
+        }
+        return null;
+    }
+
+    @SuppressWarnings("deprecation") // Cross-server Bukkit API (Component lines are Paper-only).
+    private static String[] extractSignLines(SignChangeEvent event) {
+        return event.getLines();
+    }
+
+    @SuppressWarnings("deprecation") // Cross-server Bukkit API (Component displayName is Paper-only).
     static @Nullable String extractItemDisplayName(@Nullable ItemStack item) {
         if (item == null) {
             return null;

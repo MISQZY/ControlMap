@@ -58,6 +58,7 @@ final class BukkitModuleEnvironment implements ModuleEnvironment {
     }
 
     @Override
+    @SuppressWarnings("deprecation") // Cross-server Bukkit API (Paper's getPluginMeta is Paper-only).
     public String pluginVersion() {
         return plugin.getDescription().getVersion();
     }

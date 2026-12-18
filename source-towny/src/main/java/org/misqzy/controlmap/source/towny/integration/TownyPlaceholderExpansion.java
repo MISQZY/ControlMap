@@ -34,6 +34,7 @@ public final class TownyPlaceholderExpansion extends PlaceholderExpansion {
     }
 
     @Override
+    @SuppressWarnings("deprecation") // Cross-server Bukkit API (Paper's getPluginMeta is Paper-only).
     public String getVersion() {
         return plugin.getDescription().getVersion();
     }

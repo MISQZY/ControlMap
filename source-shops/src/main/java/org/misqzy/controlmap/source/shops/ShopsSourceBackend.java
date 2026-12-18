@@ -391,10 +391,7 @@ final class ShopsSourceBackend implements Listener {
         String materialName = null;
         Object itemObj = invokeNoArg(shop, "getItem");
         if (itemObj instanceof ItemStack stack) {
-            ItemMeta meta = stack.getItemMeta();
-            if (meta != null && meta.hasDisplayName()) {
-                displayName = meta.getDisplayName();
-            }
+            displayName = extractItemDisplayName(stack);
             materialName = stack.getType().name();
         }
 
@@ -419,7 +416,7 @@ final class ShopsSourceBackend implements Listener {
             Object signObj = invokeNoArg(event, "getSign");
             if (signObj instanceof Sign sign) {
                 String[] lines = invokeNoArg(event, "getSignLines") instanceof String[] arr
-                        ? arr : sign.getSide(Side.FRONT).getLines();
+                        ? arr : extractFrontSignLines(sign);
                 if (upsertChestShopFromSign(sign, lines)) {
                     persistChestShopsAsync();
                     triggerRefresh();
@@ -442,7 +439,7 @@ final class ShopsSourceBackend implements Listener {
         registerDynamicEvent(plugin, "com.Acrobot.ChestShop.Events.TransactionEvent", event -> {
             Object signObj = invokeNoArg(event, "getSign");
             if (signObj instanceof Sign sign) {
-                if (upsertChestShopFromSign(sign, sign.getSide(Side.FRONT).getLines())) {
+                if (upsertChestShopFromSign(sign, extractFrontSignLines(sign))) {
                     persistChestShopsAsync();
                 }
             }
@@ -715,6 +712,17 @@ final class ShopsSourceBackend implements Listener {
             }
         }
         return 0.0;
+    }
+
+    @SuppressWarnings("deprecation") // Cross-server Bukkit API (Component displayName is Paper-only).
+    private static @Nullable String extractItemDisplayName(ItemStack stack) {
+        ItemMeta meta = stack.getItemMeta();
+        return meta != null && meta.hasDisplayName() ? meta.getDisplayName() : null;
+    }
+
+    @SuppressWarnings("deprecation") // Cross-server Bukkit API (Component sign lines are Paper-only).
+    private static String[] extractFrontSignLines(Sign sign) {
+        return sign.getSide(Side.FRONT).getLines();
     }
 
     private static String stripColor(@Nullable String text) {
