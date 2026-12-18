@@ -1,6 +1,6 @@
 # ControlMap
 
-Модульный плагин для **Paper / Spigot / Folia 1.20.5+**, объединяющий источники территорий и пользовательских POI-меток с популярными веб-картами через единое независимое ядро.
+Модульный плагин для **Paper / Bukkit / Folia 1.20.5+**, объединяющий источники территорий и пользовательских POI-меток с популярными веб-картами через единое независимое ядро.
 
 ## Архитектура модулей
 
@@ -8,7 +8,7 @@
 |---|---|
 | `:core` | Независимое ядро: геометрия (`PlotGeometry`, `Footprint`, разбиение отверстий), универсальная модель кадра (`RenderFrame`), шаблонизатор popup-карточек и SPI-контракты `TerritorySourceModule` / `MapPlatformModule` (+ `ControlMapAPI`). |
 | `:source-towny` | Модуль источника **Towny**: порционный сбор городов/наций/участков, интеграции войн (`SiegeWar`, `FlagWar`, `EventWar`), PlaceholderAPI (`%controlmap_*%`) и иконки по уровням городов (`TownLevel`). |
-| `:source-poi` | Встроенный модуль пользовательских POI-меток: настраиваемые типы, права (включая per-action), лимиты, кулдауны, описания (`/poi desc`), пагинация списка, опциональные цены через Vault, нативный **Dialog UI** (Minecraft 1.21.6+ Paper/Folia/Spigot) с fallback на чат-команды и команда `/poi`. |
+| `:source-poi` | Встроенный модуль пользовательских POI-меток: настраиваемые типы, права (включая per-action), лимиты, кулдауны, описания (`/poi desc`), пагинация списка, опциональные цены через Vault, нативный **Dialog UI** (Minecraft 1.21.6+ Paper/Folia) с fallback на чат-команды и команда `/poi`. |
 | `:source-worldguard` | Модуль регионов **WorldGuard**: кубические и полигональные регионы, фильтрация по именам и флагам (включая унаследованные), кастомные флаги `controlmap-hidden`/`controlmap-color`/`controlmap-label`, иконки центров регионов (`center-icon`), 3D-высота `minY..maxY`, локализация флагов и автообновление при `/rg`. |
 | `:source-warps` | Модуль публичных **варпов** (`EssentialsX`, `HuskHomes`, `CMI`): автоопределение провайдера, фильтрация по wildcard и автообновление при `/setwarp`/`/delwarp`. |
 | `:source-shops` | Модуль **магазинов игроков** (`QuickShop-Hikari`, `ChestShop`): товар, цена, покупка/продажа, остаток, владелец и живой поиск по товарам на карте. |
@@ -22,7 +22,7 @@
 
 ## Установка
 
-1. Убедитесь, что на сервере установлены **Paper / Spigot / Folia 1.20.5+** (Java 21+) и хотя бы один плагин веб-карты (**BlueMap**, **squaremap**, **Pl3xMap** или **Dynmap**) и/или источник данных (**Towny**, **WorldGuard**, **EssentialsX/HuskHomes/CMI**, **QuickShop-Hikari/ChestShop**, **SuperiorSkyblock2/BentoBox**; встроенные модули **POI** и **Map Banners** работают без внешних зависимостей).
+1. Убедитесь, что на сервере установлены **Paper / Bukkit / Folia 1.20.5+** (Java 21+) и хотя бы один плагин веб-карты (**BlueMap**, **squaremap**, **Pl3xMap** или **Dynmap**) и/или источник данных (**Towny**, **WorldGuard**, **EssentialsX/HuskHomes/CMI**, **QuickShop-Hikari/ChestShop**, **SuperiorSkyblock2/BentoBox**; встроенные модули **POI** и **Map Banners** работают без внешних зависимостей).
 2. Поместите `ControlMap-<version>.jar` в папку `plugins/`.
 3. Запустите сервер — плагин создаст конфигурацию в `plugins/ControlMap/` и автоматически активирует модули, для которых найдены соответствующие плагины.
 
@@ -54,7 +54,7 @@
 - `controlmap.admin` — зонтичное право, включающее все 5 подкоманд `/cm` (по умолчанию `op`).
 
 ### Пользовательские POI (`/poi`, `/poicontrolmap`)
-- `/poi` / `/poi menu [id]` / `/poi gui [id]` — открыть интерактивный **Dialog UI** (Paper/Folia/Spigot 1.21.6+) для создания, редактирования, локализации, переноса и удаления меток; на серверах/клиентах без Dialog API автоматически выполняется fallback на текстовые команды. Для прокси-связок (BungeeCord / старые версии Velocity), фильтрующих custom-click пакеты, в `modules/poi/config.yaml` доступен режим `dialogs.mode: command` (полностью поверх стандартных команд `/poi`).
+- `/poi` / `/poi menu [id]` / `/poi gui [id]` — открыть интерактивный **Dialog UI** (Paper/Folia 1.21.6+) для создания, редактирования, локализации, переноса и удаления меток; на серверах/клиентах без Dialog API автоматически выполняется fallback на текстовые команды. Для прокси-связок (BungeeCord / старые версии Velocity), фильтрующих custom-click пакеты, в `modules/poi/config.yaml` доступен режим `dialogs.mode: command` (полностью поверх стандартных команд `/poi`).
 - `/poi text` — показать текстовые команды управления.
 - `/poi create <тип> [icon:<id>] [имя]`
 - `/poi move <id> [x y z [мир]]` / `/poi movehere <id>`

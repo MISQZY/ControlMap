@@ -1,6 +1,6 @@
 val projectName = providers.gradleProperty("project_name").get()
 val relocatedPattern = providers.gradleProperty("relocated_pattern").get()
-val spigotVersion = providers.gradleProperty("spigot_version").get()
+val paperApiVersion = providers.gradleProperty("paper_api_version").get()
 val flectonePulseApiVersion = providers.gradleProperty("flectonepulse_api_version").get()
 val adventureApiVersion = providers.gradleProperty("adventure_api_version").get()
 val junitBomVersion = providers.gradleProperty("junit_bom_version").get()
@@ -10,9 +10,7 @@ plugins {
 }
 
 repositories {
-    maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/") {
-        content { includeGroup("org.spigotmc") }
-    }
+    maven("https://repo.papermc.io/repository/maven-public/")
 }
 
 dependencies {
@@ -29,11 +27,11 @@ dependencies {
     runtimeOnly(project(":map-pl3xmap"))
     runtimeOnly(project(":map-dynmap"))
 
-    compileOnly("org.spigotmc:spigot-api:$spigotVersion")
+    compileOnly("io.papermc.paper:paper-api:$paperApiVersion")
     compileOnly("net.kyori:adventure-api:$adventureApiVersion")
     compileOnly("net.flectone.pulse:api:$flectonePulseApiVersion") { isTransitive = false }
 
-    testImplementation("org.spigotmc:spigot-api:$spigotVersion")
+    testImplementation("io.papermc.paper:paper-api:$paperApiVersion")
     testImplementation(project(":source-towny"))
     testImplementation(project(":source-poi"))
     testImplementation(project(":source-worldguard"))

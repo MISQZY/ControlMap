@@ -52,16 +52,7 @@ final class PoiDialogUi {
     }
 
     private static List<Backend> createDefaultBackends(PoiCommandContext context, Logger logger) {
-        List<Backend> detected = new ArrayList<>(2);
-        detected.add(new PaperPoiDialogBackend(logger, () -> context.settings().preferCommandDialogs()));
-        try {
-            Class.forName("net.md_5.bungee.api.dialog.Dialog");
-            Class.forName("net.md_5.bungee.api.dialog.action.Action");
-            detected.add(new SpigotPoiDialogBackend(logger));
-        } catch (Throwable ignored) {
-            // Paper / Purpur / Folia servers do not ship Spigot's bungeecord-dialog API.
-        }
-        return List.copyOf(detected);
+        return List.of(new PaperPoiDialogBackend(logger, () -> context.settings().preferCommandDialogs()));
     }
 
     PoiDialogUi(PoiCommandContext context, PoiCommandService service, List<Backend> backends) {
@@ -310,14 +301,14 @@ final class PoiDialogUi {
                     .append(":</gray> <yellow>").append(ownedCount).append("/").append(type.maxPerPlayer()).append("</yellow>");
         }
 
-        String spigotTemplate = type.supportsMultipleIcons()
+        String commandTemplate = type.supportsMultipleIcons()
                 ? "poi create " + type.id() + " icon:$(icon) $(name)"
                 : "poi create " + type.id() + " $(name)";
         ButtonSpec createBtn = ButtonSpec.template(
                 "<green><bold>✔ " + esc(t(player, "btn-confirm-create", "Create here")) + "</bold></green>",
                 "<green>" + esc(t(player, "tip-create", "Place a new POI marker at your current location")) + "</green>",
                 PRIMARY_BUTTON,
-                spigotTemplate,
+                commandTemplate,
                 (p, values) -> {
                     String icon = values.get("icon");
                     String name = values.get("name");

@@ -17,9 +17,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-import net.md_5.bungee.api.dialog.ConfirmationDialog;
-import net.md_5.bungee.api.dialog.Dialog;
-import net.md_5.bungee.api.dialog.MultiActionDialog;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -131,7 +128,7 @@ class PoiDialogAndFeaturesTest {
     }
 
     @Test
-    void buildsSpigotDialogsRunsCallbacksAndFallsBackToTextWhenUnavailable() {
+    void buildsDialogsRunsCallbacksAndFallsBackToTextWhenUnavailable() {
         var statue = new PoiType(
                 "statue", "controlmap.poi.type.statue", Map.of(), Set.of(), Set.of(),
                 "Statue", Map.of(),
@@ -174,14 +171,11 @@ class PoiDialogAndFeaturesTest {
         assertInstanceOf(PoiDialogSpec.ItemBody.class, main.body().getFirst());
         assertEquals(2, main.columns());
         assertTrue(main.exitAction() == null);
-        Dialog spigotMain = SpigotPoiDialogBackend.buildDialog(main);
-        assertInstanceOf(MultiActionDialog.class, spigotMain);
 
         // Open edit form and trigger callback -> updates both name and description!
         assertTrue(ui.openEditForm(player, "statue-1"));
         var edit = assertInstanceOf(MultiActionScreen.class, shownScreen.get());
         assertTrue(((PoiDialogSpec.TextField) edit.inputs().get(1)).isMultiline());
-        assertInstanceOf(MultiActionDialog.class, SpigotPoiDialogBackend.buildDialog(edit));
         assertEquals("§6§lHi§r§r", PoiDialogSpec.toLegacy("<gold><bold>Hi</bold></gold>"));
         assertEquals("a \\<b\\>", PoiDialogSpec.escapeMiniMessage("a <b>").replace(">", "\\>"));
         edit.actions().getFirst().callback().accept(player, Map.of("name", "Renamed", "description", "New Note"));
@@ -189,23 +183,20 @@ class PoiDialogAndFeaturesTest {
         assertEquals("Renamed", updated.customName());
         assertEquals("New Note", updated.description());
 
-        // Open delete confirmation dialog and verify ConfirmationDialog builds cleanly + callback deletes marker.
+        // Open delete confirmation dialog and verify callback deletes marker.
         assertTrue(ui.openDeleteConfirm(player, "statue-1"));
         var confirm = assertInstanceOf(ConfirmScreen.class, shownScreen.get());
-        assertInstanceOf(ConfirmationDialog.class, SpigotPoiDialogBackend.buildDialog(confirm));
         confirm.yesAction().callback().accept(player, Map.of());
         assertTrue(registry.all().isEmpty());
 
-        // Empty list & types views still build valid non-empty Spigot MultiActionDialogs.
+        // Empty list & types views still build valid non-empty MultiActionScreens.
         assertTrue(ui.openList(player, 1));
         var emptyList = assertInstanceOf(MultiActionScreen.class, shownScreen.get());
         assertFalse(emptyList.actions().isEmpty());
-        assertInstanceOf(MultiActionDialog.class, SpigotPoiDialogBackend.buildDialog(emptyList));
 
         assertTrue(ui.openTypesView(player));
         var typesScreen = assertInstanceOf(MultiActionScreen.class, shownScreen.get());
         assertFalse(typesScreen.actions().isEmpty());
-        assertInstanceOf(MultiActionDialog.class, SpigotPoiDialogBackend.buildDialog(typesScreen));
 
         // Automatic fallback to text commands when Dialog backend is unsupported.
         Backend unsupportedBackend = new Backend() {

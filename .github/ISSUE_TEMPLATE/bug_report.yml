@@ -29,7 +29,7 @@ body:
     id: versions
     attributes:
       label: Версии сервера и плагинов
-      description: Укажите ядро (Paper/Folia/Spigot), версию Minecraft, активные модули источников/карт (/cm modules) и версию ControlMap.
+      description: Укажите ядро (Paper/Folia/Bukkit), версию Minecraft, активные модули источников/карт (/cm modules) и версию ControlMap.
       placeholder: "Paper 1.21.11, Towny 0.102.x, BlueMap 5.29 / squaremap 1.4.x, ControlMap 1.0.0"
     validations:
       required: true
