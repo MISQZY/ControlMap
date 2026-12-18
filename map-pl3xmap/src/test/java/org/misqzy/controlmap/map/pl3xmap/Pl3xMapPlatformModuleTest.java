@@ -25,6 +25,7 @@ class Pl3xMapPlatformModuleTest {
         assertEquals("controlmap_towny.towns", Pl3xMapPlatformModule.layerKey("towny.towns"));
         assertEquals("controlmap_icon_town-level-city", Pl3xMapPlatformModule.iconKey("town-level-city"));
         assertNotEquals(Pl3xMapPlatformModule.sanitize("город1"), Pl3xMapPlatformModule.sanitize("город2"));
+        assertNotEquals(Pl3xMapPlatformModule.sanitize("Foo"), Pl3xMapPlatformModule.sanitize("foo"));
     }
 
     @Test
@@ -49,5 +50,22 @@ class Pl3xMapPlatformModuleTest {
         var polygon = assertInstanceOf(Polygon.class, markers.getFirst());
         assertEquals(2, polygon.getPolylines().size());
         assertEquals("&lt;b&gt;Town &amp; Co&lt;/b&gt;", polygon.getOptions().getTooltip().getContent());
+        org.junit.jupiter.api.Assertions.assertTrue(polygon.getKey().startsWith("a_"));
+        assertNotEquals(Boolean.FALSE, polygon.getOptions().getStroke().isEnabled());
+        assertNotEquals(Boolean.FALSE, polygon.getOptions().getFill().isEnabled());
+
+        // Zero-width stroke and zero-opacity fill disable stroke/fill flags cleanly.
+        var invisible = AreaMarkerData.builder()
+                .id("empty").label("").detailHtml("").multiLocaleHtml("")
+                .footprints(List.of(donut))
+                .lineColor(new ColorRgba(0x112233, 0.0f)).lineWidth(0)
+                .fillColor(new ColorRgba(0x112233, 0.0f))
+                .heightMode(HeightMode.FIXED).yLevel(64).heightOffset(0).depthTest(false).listed(false)
+                .build();
+        List<Marker<?>> emptyMarkers = new ArrayList<>();
+        Pl3xMapBackend.addAreaMarkers(emptyMarkers, invisible);
+        var invisiblePoly = assertInstanceOf(Polygon.class, emptyMarkers.getFirst());
+        assertEquals(Boolean.FALSE, invisiblePoly.getOptions().getStroke().isEnabled());
+        assertEquals(Boolean.FALSE, invisiblePoly.getOptions().getFill().isEnabled());
     }
 }

@@ -15,7 +15,7 @@ import org.misqzy.controlmap.core.module.ModuleEnvironment;
 public final class Pl3xMapPlatformModule implements MapPlatformModule {
     public static final String ID = "pl3xmap";
 
-    private @Nullable Pl3xMapBackend backend;
+    private volatile @Nullable Pl3xMapBackend backend;
 
     @Override
     public String id() {
@@ -34,41 +34,48 @@ public final class Pl3xMapPlatformModule implements MapPlatformModule {
 
     @Override
     public void enable(MapPlatformContext context, FrameMetadata metadata) {
-        if (backend == null) {
-            backend = new Pl3xMapBackend();
+        var current = backend;
+        if (current == null) {
+            current = new Pl3xMapBackend();
+            backend = current;
         }
-        backend.enable(context, metadata);
+        current.enable(context, metadata);
     }
 
     @Override
     public void updateMetadata(FrameMetadata metadata) {
-        if (backend != null) {
-            backend.updateMetadata(metadata);
+        var current = backend;
+        if (current != null) {
+            current.updateMetadata(metadata);
         }
     }
 
     @Override
     public boolean isReady() {
-        return backend != null && backend.isReady();
+        var current = backend;
+        return current != null && current.isReady();
     }
 
     @Override
     public long readinessGeneration() {
-        return backend == null ? 0L : backend.readinessGeneration();
+        var current = backend;
+        return current == null ? 0L : current.readinessGeneration();
     }
 
     @Override
     public void publish(RenderFrame frame) {
-        if (backend != null) {
-            backend.publish(frame);
+        var current = backend;
+        if (current != null) {
+            current.publish(frame);
         }
     }
 
     @Override
     public void disable() {
-        if (backend != null) {
-            backend.disable();
-            backend = null;
+        var current = backend;
+        backend = null;
+        if (current != null) {
+            current.disable();
         }
     }
 
@@ -86,7 +93,7 @@ public final class Pl3xMapPlatformModule implements MapPlatformModule {
         if (normalized.isEmpty()) {
             return "item_" + Integer.toHexString(raw.hashCode());
         }
-        if (!normalized.equals(lower)) {
+        if (!normalized.equals(raw)) {
             return normalized + "_" + Integer.toHexString(raw.hashCode());
         }
         return normalized;

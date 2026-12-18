@@ -52,21 +52,25 @@ final class Pl3xMapBackend {
     private static final AtomicBoolean STATIC_LISTENER_REGISTERED = new AtomicBoolean();
     private static final LifecycleListener SHARED_LISTENER = new LifecycleListener();
 
+    private final Object publishLock = new Object();
+    private final Object stateLock = new Object();
     private final AtomicLong generation = new AtomicLong();
     private final Map<String, Map<String, ManagedLayer>> layersByWorld = new HashMap<>();
     private final Map<String, RegisteredIcon> registeredIcons = new ConcurrentHashMap<>();
+    private final Set<String> failedIcons = ConcurrentHashMap.newKeySet();
     private final Set<String> warnedIcons = ConcurrentHashMap.newKeySet();
     private volatile @Nullable MapPlatformContext context;
     private volatile boolean closed;
 
     void enable(MapPlatformContext context, FrameMetadata metadata) {
         this.context = context;
-        synchronized (this) {
+        synchronized (publishLock) {
             this.closed = false;
             ACTIVE_BACKEND.set(this);
             registerLifecycleListener();
         }
         warnedIcons.clear();
+        failedIcons.clear();
         scheduleRegisterIcons(metadata);
         generation.incrementAndGet();
     }
@@ -93,7 +97,11 @@ final class Pl3xMapBackend {
             if (target == null || target.closed) {
                 return;
             }
+            synchronized (target.stateLock) {
+                target.layersByWorld.clear();
+            }
             target.registeredIcons.clear();
+            target.failedIcons.clear();
             target.generation.incrementAndGet();
             MapPlatformContext current = target.context;
             if (current != null) {
@@ -120,7 +128,7 @@ final class Pl3xMapBackend {
             if (target == null || target.closed) {
                 return;
             }
-            synchronized (target) {
+            synchronized (target.stateLock) {
                 target.layersByWorld.remove(event.getWorld().getName());
             }
         }
@@ -128,6 +136,7 @@ final class Pl3xMapBackend {
 
     void updateMetadata(FrameMetadata metadata) {
         warnedIcons.clear();
+        failedIcons.clear();
         scheduleRegisterIcons(metadata);
     }
 
@@ -156,7 +165,7 @@ final class Pl3xMapBackend {
         return generation.get();
     }
 
-    synchronized void publish(RenderFrame frame) {
+    void publish(RenderFrame frame) {
         if (closed) {
             return;
         }
@@ -166,90 +175,113 @@ final class Pl3xMapBackend {
             return;
         }
         Pl3xMap api = apiOpt.get();
+        // Perform icon disk I/O & ImageIO decoding outside stateLock.
         registerIcons(frame.metadata());
 
-        Map<String, World> enabledWorlds = new HashMap<>();
-        for (World world : api.getWorldRegistry().values()) {
-            if (world.isEnabled()) {
-                enabledWorlds.put(world.getName(), world);
+        synchronized (publishLock) {
+            if (closed) {
+                return;
             }
-        }
-        Map<String, Map<String, RenderedLayer>> frameByWorldName = new HashMap<>();
-        frame.worlds().forEach((worldRef, layers) -> {
-            if (!worldRef.name().isEmpty()) {
-                frameByWorldName.put(worldRef.name(), layers);
-            }
-        });
-
-        Set<String> activeLayerKeys = new HashSet<>();
-        for (LayerDescriptor descriptor : frame.metadata().layers()) {
-            activeLayerKeys.add(Pl3xMapPlatformModule.layerKey(descriptor.id()));
-        }
-
-        var worldIterator = layersByWorld.entrySet().iterator();
-        while (worldIterator.hasNext()) {
-            var entry = worldIterator.next();
-            World world = enabledWorlds.get(entry.getKey());
-            if (world == null) {
-                worldIterator.remove();
-                continue;
-            }
-            var iterator = entry.getValue().entrySet().iterator();
-            while (iterator.hasNext()) {
-                var layerEntry = iterator.next();
-                if (!activeLayerKeys.contains(layerEntry.getKey())) {
-                    unregisterSafely(world, layerEntry.getKey());
-                    iterator.remove();
+            Map<String, World> enabledWorlds = new HashMap<>();
+            for (World world : api.getWorldRegistry().values()) {
+                if (world.isEnabled()) {
+                    enabledWorlds.put(world.getName(), world);
                 }
             }
-        }
+            Map<String, Map<String, RenderedLayer>> frameByWorldName = new HashMap<>();
+            frame.worlds().forEach((worldRef, layers) -> {
+                if (!worldRef.name().isEmpty()) {
+                    frameByWorldName.put(worldRef.name(), layers);
+                }
+            });
 
-        for (var worldEntry : enabledWorlds.entrySet()) {
-            String worldName = worldEntry.getKey();
-            World world = worldEntry.getValue();
-            Map<String, RenderedLayer> worldLayers = frameByWorldName.getOrDefault(worldName, Map.of());
-            Map<String, ManagedLayer> managed = layersByWorld.computeIfAbsent(worldName, ignored -> new HashMap<>());
-
+            Set<String> activeLayerKeys = new HashSet<>();
             for (LayerDescriptor descriptor : frame.metadata().layers()) {
-                String key = Pl3xMapPlatformModule.layerKey(descriptor.id());
-                ManagedLayer layer = managed.get(key);
-                boolean recreated = false;
-                if (layer == null || !world.getLayerRegistry().has(key)) {
-                    layer = new ManagedLayer(key, descriptor);
-                    unregisterSafely(world, key);
-                    world.getLayerRegistry().register(layer);
-                    managed.put(key, layer);
-                    recreated = true;
-                } else {
-                    layer.updateDescriptor(descriptor);
+                activeLayerKeys.add(Pl3xMapPlatformModule.layerKey(descriptor.id()));
+            }
+
+            Map<String, Map<String, ManagedLayer>> workingLayers;
+            synchronized (stateLock) {
+                workingLayers = new HashMap<>(layersByWorld);
+            }
+
+            var worldIterator = workingLayers.entrySet().iterator();
+            while (worldIterator.hasNext()) {
+                var entry = worldIterator.next();
+                World world = enabledWorlds.get(entry.getKey());
+                if (world == null) {
+                    worldIterator.remove();
+                    continue;
                 }
-                RenderedLayer rendered = worldLayers.get(descriptor.id());
-                if (recreated || !Objects.equals(layer.lastRendered, rendered)) {
-                    layer.setMarkers(buildMarkers(rendered));
-                    layer.lastRendered = rendered;
+                var iterator = entry.getValue().entrySet().iterator();
+                while (iterator.hasNext()) {
+                    var layerEntry = iterator.next();
+                    if (!activeLayerKeys.contains(layerEntry.getKey())) {
+                        unregisterSafely(world, layerEntry.getKey());
+                        iterator.remove();
+                    }
                 }
+            }
+
+            for (var worldEntry : enabledWorlds.entrySet()) {
+                String worldName = worldEntry.getKey();
+                World world = worldEntry.getValue();
+                Map<String, RenderedLayer> worldLayers = frameByWorldName.getOrDefault(worldName, Map.of());
+                Map<String, ManagedLayer> managed = workingLayers.computeIfAbsent(worldName, ignored -> new HashMap<>());
+
+                for (LayerDescriptor descriptor : frame.metadata().layers()) {
+                    String key = Pl3xMapPlatformModule.layerKey(descriptor.id());
+                    ManagedLayer layer = managed.get(key);
+                    boolean recreated = false;
+                    if (layer == null || !world.getLayerRegistry().has(key)) {
+                        layer = new ManagedLayer(key, descriptor);
+                        unregisterSafely(world, key);
+                        world.getLayerRegistry().register(layer);
+                        managed.put(key, layer);
+                        recreated = true;
+                    } else {
+                        layer.updateDescriptor(descriptor);
+                    }
+                    RenderedLayer rendered = worldLayers.get(descriptor.id());
+                    if (recreated || !Objects.equals(layer.lastRendered, rendered)) {
+                        layer.setMarkers(buildMarkers(rendered));
+                        layer.lastRendered = rendered;
+                    }
+                }
+            }
+
+            synchronized (stateLock) {
+                layersByWorld.clear();
+                layersByWorld.putAll(workingLayers);
             }
         }
     }
 
-    synchronized void disable() {
+    void disable() {
         closed = true;
         ACTIVE_BACKEND.compareAndSet(this, null);
-        api().ifPresent(api -> {
-            layersByWorld.forEach((worldName, layers) -> {
-                World world = api.getWorldRegistry().get(worldName);
-                if (world != null) {
-                    layers.keySet().forEach(key -> unregisterSafely(world, key));
-                }
+        synchronized (publishLock) {
+            Map<String, Map<String, ManagedLayer>> snapshot;
+            synchronized (stateLock) {
+                snapshot = new HashMap<>(layersByWorld);
+                layersByWorld.clear();
+            }
+            api().ifPresent(api -> {
+                snapshot.forEach((worldName, layers) -> {
+                    World world = api.getWorldRegistry().get(worldName);
+                    if (world != null) {
+                        layers.keySet().forEach(key -> unregisterSafely(world, key));
+                    }
+                });
+                registeredIcons.values().forEach(icon -> {
+                    if (api.getIconRegistry().has(icon.key())) {
+                        api.getIconRegistry().unregister(icon.key());
+                    }
+                });
             });
-            registeredIcons.values().forEach(icon -> {
-                if (api.getIconRegistry().has(icon.key())) {
-                    api.getIconRegistry().unregister(icon.key());
-                }
-            });
-        });
-        layersByWorld.clear();
-        registeredIcons.clear();
+            registeredIcons.clear();
+            failedIcons.clear();
+        }
     }
 
     private Collection<Marker<?>> buildMarkers(@Nullable RenderedLayer layer) {
@@ -263,20 +295,28 @@ final class Pl3xMapBackend {
     }
 
     static void addAreaMarkers(List<Marker<?>> markers, AreaMarkerData area) {
-        Options options = Options.builder()
+        boolean hasStroke = area.lineWidth() > 0 && area.lineColor().opacity() > 0.0f;
+        boolean hasFill = area.fillColor().opacity() > 0.0f;
+        Options.Builder opts = Options.builder()
+                .stroke(hasStroke)
                 .strokeColor(ColorUtil.argb(area.lineColor().rgb(), area.lineColor().opacity()))
                 .strokeWeight(area.lineWidth())
-                .fillColor(ColorUtil.argb(area.fillColor().rgb(), area.fillColor().opacity()))
-                .tooltipContent(PopupTemplateRenderer.escapeHtml(area.label()))
-                .popupContent(area.detailHtml())
-                .build();
+                .fill(hasFill)
+                .fillColor(ColorUtil.argb(area.fillColor().rgb(), area.fillColor().opacity()));
+        if (!area.label().isBlank()) {
+            opts.tooltipContent(PopupTemplateRenderer.escapeHtml(area.label()));
+        }
+        if (!area.detailHtml().isBlank()) {
+            opts.popupContent(area.detailHtml());
+        }
+        Options options = opts.build();
         int index = 0;
         for (Footprint footprint : area.footprints()) {
             List<Point> outline = toPoints(footprint.outline());
             if (outline.size() < 3) {
                 continue;
             }
-            String baseId = Pl3xMapPlatformModule.sanitize(area.id() + "_" + index++);
+            String baseId = "a_" + Pl3xMapPlatformModule.sanitize(area.id() + "_" + index++);
             List<Polyline> rings = new ArrayList<>();
             rings.add(Marker.polyline(baseId + "_outer", outline));
             int holeIndex = 0;
@@ -299,19 +339,37 @@ final class Pl3xMapBackend {
         }
         double width = point.icon().width() > 0 ? point.icon().width() : icon.defaultWidth();
         double height = point.icon().height() > 0 ? point.icon().height() : icon.defaultHeight();
-        var marker = Marker.icon(Pl3xMapPlatformModule.sanitize(point.id()),
+        var marker = Marker.icon("p_" + Pl3xMapPlatformModule.sanitize(point.id()),
                 Point.of(point.x(), point.z()), icon.key(), width, height);
         if (point.icon().anchorX() > 0 || point.icon().anchorY() > 0) {
             marker.setAnchor(Vector.of(point.icon().anchorX(), point.icon().anchorY()));
         }
-        marker.setOptions(Options.builder()
-                .tooltipContent(PopupTemplateRenderer.escapeHtml(point.label()))
-                .popupContent(point.detailHtml())
-                .build());
+        Options.Builder opts = Options.builder();
+        if (!point.label().isBlank()) {
+            opts.tooltipContent(PopupTemplateRenderer.escapeHtml(point.label()));
+        }
+        if (!point.detailHtml().isBlank()) {
+            opts.popupContent(point.detailHtml());
+        }
+        marker.setOptions(opts.build());
         markers.add(marker);
     }
 
     private void registerIcons(FrameMetadata metadata) {
+        Set<String> activeKeys = metadata.icons().keySet();
+        api().ifPresent(api -> {
+            var registry = api.getIconRegistry();
+            var it = registeredIcons.entrySet().iterator();
+            while (it.hasNext()) {
+                var entry = it.next();
+                if (!activeKeys.contains(entry.getKey())) {
+                    if (registry.has(entry.getValue().key())) {
+                        registry.unregister(entry.getValue().key());
+                    }
+                    it.remove();
+                }
+            }
+        });
         for (IconSpec spec : metadata.icons().values()) {
             ensureIcon(spec);
         }
@@ -323,6 +381,9 @@ final class Pl3xMapBackend {
         if (closed || apiOpt.isEmpty() || currentContext == null) {
             return null;
         }
+        if (failedIcons.contains(spec.path())) {
+            return null;
+        }
         var registry = apiOpt.get().getIconRegistry();
         RegisteredIcon existing = registeredIcons.get(spec.key());
         if (existing != null && existing.path().equals(spec.path()) && registry.has(existing.key())) {
@@ -330,6 +391,7 @@ final class Pl3xMapBackend {
         }
         var bytesOpt = currentContext.environment().loadIconBytes(spec.path());
         if (bytesOpt.isEmpty()) {
+            failedIcons.add(spec.path());
             if (warnedIcons.add(spec.path())) {
                 currentContext.environment().logger().warning("Pl3xMap: icon image not found for path '" + spec.path() + "'");
             }
@@ -339,18 +401,20 @@ final class Pl3xMapBackend {
         try {
             image = ImageIO.read(new ByteArrayInputStream(bytesOpt.get()));
         } catch (IOException exception) {
+            failedIcons.add(spec.path());
             if (warnedIcons.add(spec.path())) {
                 currentContext.environment().logger().log(Level.WARNING, "Pl3xMap: failed to load icon '" + spec.path() + "'", exception);
             }
             return null;
         }
         if (image == null) {
+            failedIcons.add(spec.path());
             if (warnedIcons.add(spec.path())) {
                 currentContext.environment().logger().warning("Pl3xMap: could not decode icon image '" + spec.path() + "'");
             }
             return null;
         }
-        synchronized (this) {
+        synchronized (publishLock) {
             if (closed) {
                 return null;
             }
@@ -359,10 +423,18 @@ final class Pl3xMapBackend {
                 return doubleCheck;
             }
             String key = Pl3xMapPlatformModule.iconKey(spec.key());
-            if (registry.has(key)) {
-                registry.unregister(key);
+            try {
+                if (registry.has(key)) {
+                    registry.unregister(key);
+                }
+                registry.register(new IconImage(key, image, "png"));
+            } catch (RuntimeException exception) {
+                failedIcons.add(spec.path());
+                if (warnedIcons.add(spec.path())) {
+                    currentContext.environment().logger().log(Level.WARNING, "Pl3xMap: could not register icon '" + spec.key() + "'", exception);
+                }
+                return null;
             }
-            registry.register(new IconImage(key, image, "png"));
             int width = image.getWidth() > 0 ? image.getWidth() : DEFAULT_ICON_SIZE;
             int height = image.getHeight() > 0 ? image.getHeight() : DEFAULT_ICON_SIZE;
             var registered = new RegisteredIcon(key, spec.path(), width, height);
