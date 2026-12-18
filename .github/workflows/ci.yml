@@ -17,6 +17,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Check BlueMap web script syntax
+        run: node --check map-bluemap/src/main/resources/web/layer-controls.js
       - name: Run tests and assemble plugin jar
         run: |
           chmod +x gradlew
@@ -45,15 +47,20 @@ jobs:
             echo "Tag version ($TAG_VERSION) does not match gradle.properties project_version ($PROP_VERSION)"
             exit 1
           fi
-      - name: Build plugin jar
+      - name: Build plugin jar and SHA-256 checksums
         run: |
           chmod +x gradlew
           ./gradlew shadowJar --no-daemon
+          (cd plugin/build/libs && sha256sum ControlMap-*.jar > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: ControlMap
-          path: plugin/build/libs/ControlMap-*.jar
+          path: |
+            plugin/build/libs/ControlMap-*.jar
+            plugin/build/libs/SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: plugin/build/libs/ControlMap-*.jar
+          files: |
+            plugin/build/libs/ControlMap-*.jar
+            plugin/build/libs/SHA256SUMS.txt
