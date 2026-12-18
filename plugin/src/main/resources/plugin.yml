@@ -6,6 +6,8 @@ folia-supported: true
 authors: [MISQZY]
 website: https://github.com/MISQZY/ControlMap
 softdepend: [Towny, WorldGuard, GriefPrevention, Lands, HuskTowns, Factions, PlotSquared, BlueMap, squaremap, Pl3xMap, dynmap, PlaceholderAPI, FlectonePulse, SiegeWar, FlagWar, EventWar, Vault, Essentials, HuskHomes, CMI, QuickShop-Hikari, QuickShop, ChestShop, SuperiorSkyblock2, BentoBox]
+libraries:
+  - org.mariadb.jdbc:mariadb-java-client:3.5.0
 description: Modular territory and POI overlay engine supporting multiple map platforms and data sources.
 commands:
   controlmap:

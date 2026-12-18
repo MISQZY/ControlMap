@@ -108,10 +108,13 @@ public record PoiSettings(
 
     public static String normalizeStorageBackend(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
-            return "yaml";
+            return "auto";
         }
         return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "auto", "default", "inherit" -> "auto";
             case "sqlite", "sqlite3", "db" -> "sqlite";
+            case "mysql" -> "mysql";
+            case "mariadb" -> "mariadb";
             default -> "yaml";
         };
     }
@@ -179,7 +182,7 @@ public record PoiSettings(
                 .config();
 
         boolean toolbarButton = general.getBoolean("toolbar-button", true);
-        String storageBackend = normalizeStorageBackend(general.getString("storage", "yaml"));
+        String storageBackend = normalizeStorageBackend(general.getString("storage", "auto"));
         boolean dialogsEnabled = general.getBoolean("dialogs.enabled", true);
         String dialogMode = normalizeDialogMode(general.getString("dialogs.mode", "auto"));
         int cooldownSeconds = Math.max(0, general.getInt("cooldown-seconds", 0));

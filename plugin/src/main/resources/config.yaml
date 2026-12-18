@@ -11,6 +11,20 @@ backups:
 update-checker:
   enabled: true
 
+# Shared database storage for persistent modules (POI, Map Banners).
+# Supported types: yaml (default), sqlite, mysql, mariadb.
+# Modules with `storage: auto` inherit this backend automatically.
+database:
+  type: yaml
+  host: localhost
+  port: 3306
+  database: controlmap
+  username: root
+  password: ''
+  use-ssl: false
+  table-prefix: cm_
+  parameters: ''
+
 # Server ticks between checks for territory changes. At 20 TPS, 100 ticks are five seconds.
 refresh-ticks: 100
 # Full reconciliation also picks up changes for which source plugins emit no event.

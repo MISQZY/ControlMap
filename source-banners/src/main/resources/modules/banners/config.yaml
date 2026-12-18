@@ -4,9 +4,9 @@ config-version: 1
 # Show the ControlMap layers toolbar dropdown on BlueMap when Map Banners is active.
 toolbar-button: true
 
-# Marker persistence backend: yaml (default, human-editable) or sqlite (recommended for large marker counts).
-# Switching to sqlite automatically imports existing markers from banners.yaml on first load.
-storage: yaml
+# Marker persistence backend: auto (inherits database.type from config.yaml), yaml, sqlite, mysql, or mariadb.
+# Switching to sqlite/mysql/mariadb automatically imports existing markers from banners.yaml on first load.
+storage: auto
 
 # Automatically add markers when players place a renamed banner or right-click a banner with a Map.
 banners:

@@ -30,7 +30,7 @@
 | Полная поддержка **Folia** (`RegionScheduler` / `GlobalRegionScheduler`) | ✅ | ❌ |
 | Нативный **Dialog UI** (Minecraft 1.21.6+) для `/poi` с fallback на чат | ✅ | ❌ |
 | Живое переключение языка, поиск с перелётом и фильтры слоёв в BlueMap | ✅ | ❌ |
-| Автобэкапы, восстановление YAML и опциональный **SQLite** для POI/баннеров | ✅ | ❌ |
+| Автобэкапы, восстановление YAML и опциональные **SQLite / MySQL / MariaDB** | ✅ | ❌ |
 | Откат при ошибке `/cm reload` — сервер никогда не теряет рабочие слои | ✅ | ❌ |
 | Модульная архитектура SPI + публичный `ControlMapAPI` | ✅ | ⚠️ (редко) |
 | Открытый исходный код (MIT) и полностью бесплатный | ✅ | ⚠️ |
@@ -83,7 +83,7 @@
 - Настраиваемые типы меток, множественные иконки, per-action права, лимиты, кулдауны и описания (`/poi desc`).
 - Опциональная оплата создания и переноса через **Vault** (`cost-create`, `cost-move`) с откатом при ошибке.
 - Проверка защищённых территорий (**WorldGuard**, **Towny**, **GriefPrevention** — `respect-protections: true`) и публичные Bukkit-события `PoiPreCreateEvent`, `PoiCreateEvent`, `PoiPreMoveEvent`, `PoiMoveEvent`, `PoiDeleteEvent`.
-- Хранение в **YAML** (по умолчанию) или **SQLite** (`storage: sqlite` с автоимпортом из `pois.yaml`), плюс переносимый JSON-экспорт/импорт через `/cm export` и `/cm import`.
+- Хранение в **YAML** (по умолчанию), **SQLite**, **MySQL** или **MariaDB** (общая секция `database:` в `config.yaml` с автоимпортом из `pois.yaml`), плюс переносимый JSON-экспорт/импорт через `/cm export` и `/cm import`.
 - Интерактивное меню **Minecraft Dialog API** (Paper/Folia 1.21.6+) с MiniMessage-оформлением, многострочными полями, режимом `dialogs.mode: command` для прокси и автоматическим fallback на чат-команды для старых клиентов.
 
 ## 🚩 Ванильные баннеры и таблички `[map]`

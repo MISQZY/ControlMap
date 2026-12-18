@@ -838,7 +838,7 @@ public final class ControlMapPlugin extends JavaPlugin {
             }
             env.registerClassLoader(source.getClass().getClassLoader());
             var context = new SourceContext(env, modulesRoot.resolve(source.id()),
-                    current.localization(), current.ignoredWorlds(), this::requestImmediateRefresh);
+                    current.localization(), current.ignoredWorlds(), this::requestImmediateRefresh, current.database());
             try {
                 source.enable(context);
                 if (source.isActive()) {

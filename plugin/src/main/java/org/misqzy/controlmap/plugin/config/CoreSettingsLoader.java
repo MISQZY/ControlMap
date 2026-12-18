@@ -19,6 +19,7 @@ import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jspecify.annotations.Nullable;
 import org.misqzy.controlmap.core.config.BackupManager;
+import org.misqzy.controlmap.core.config.DatabaseSettings;
 import org.misqzy.controlmap.core.config.ManagedYamlConfig;
 
 @UtilityClass
@@ -47,6 +48,7 @@ final class CoreSettingsLoader {
         boolean backupsEnabled = CoreYamlReader.bool(general, "backups.enabled");
         int maxBackups = CoreYamlReader.integer(general, "backups.max-count", 0);
         boolean updateCheckerEnabled = general.getBoolean("update-checker.enabled", true);
+        DatabaseSettings database = DatabaseSettings.fromSection(general.getConfigurationSection("database"));
 
         var integrations = ManagedYamlConfig.builder(
                         directory.resolve(INTEGRATIONS_FILE), CoreSettingsLoader.class, INTEGRATIONS_FILE)
@@ -75,7 +77,7 @@ final class CoreSettingsLoader {
 
         return new CoreSettings(refreshTicks, fullRescanTicks, entriesPerTick, budgetMillis, locale,
                 ignoredWorlds, enabledSources, enabledMaps, pulseEnabled && pulseDispatch,
-                backupsEnabled, maxBackups, updateCheckerEnabled, commandMessages, localization);
+                backupsEnabled, maxBackups, updateCheckerEnabled, database, commandMessages, localization);
     }
 
     private static String parseLocale(ConfigurationSection general) {

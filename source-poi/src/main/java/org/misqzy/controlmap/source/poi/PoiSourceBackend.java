@@ -33,6 +33,7 @@ import org.misqzy.controlmap.source.poi.config.PoiJsonCodec;
 import org.misqzy.controlmap.source.poi.config.PoiMarkerStore;
 import org.misqzy.controlmap.source.poi.config.PoiSettings;
 import org.misqzy.controlmap.source.poi.config.PoiStorage;
+import org.misqzy.controlmap.source.poi.config.RemoteSqlPoiStorage;
 import org.misqzy.controlmap.source.poi.config.SqlitePoiStorage;
 import org.misqzy.controlmap.source.poi.event.PoiCreateEvent;
 import org.misqzy.controlmap.source.poi.event.PoiDeleteEvent;
@@ -71,9 +72,26 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
                 context.environment().logger());
         this.settings = loadedSettings;
         PoiMarkerStore store = openStore(context, loadedSettings);
+        List<PoiMarker> loadedMarkers;
+        try {
+            loadedMarkers = store.load();
+        } catch (IOException exception) {
+            if (!(store instanceof PoiStorage)) {
+                context.environment().logger().log(Level.WARNING,
+                        "Could not connect to POI storage (" + store.displayTarget() + "); falling back to pois.yaml",
+                        exception);
+                store = new PoiStorage(
+                        context.moduleDirectory(),
+                        context.environment().backupManager(),
+                        context.environment().logger());
+                loadedMarkers = store.load();
+            } else {
+                throw exception;
+            }
+        }
         this.storage = store;
         this.fileWriter = new AsyncFileWriter("POI", context.environment().logger());
-        this.registry.load(store.load());
+        this.registry.load(loadedMarkers);
         this.renderer = new PoiFrameRenderer(loadedSettings);
         this.economy = PoiEconomyBridge.open(context.environment().logger());
 
@@ -264,7 +282,28 @@ final class PoiSourceBackend implements PoiCommandService.PoiCommandContext {
     }
 
     private static PoiMarkerStore openStore(SourceContext context, PoiSettings loadedSettings) {
-        if ("sqlite".equals(loadedSettings.storageBackend())) {
+        String effective = "auto".equals(loadedSettings.storageBackend())
+                ? context.database().type()
+                : loadedSettings.storageBackend();
+        if ("mysql".equals(effective) || "mariadb".equals(effective)) {
+            var db = context.database().isRemoteSql()
+                    ? context.database()
+                    : new org.misqzy.controlmap.core.config.DatabaseSettings(
+                            effective, context.database().host(), context.database().port(),
+                            context.database().database(), context.database().username(),
+                            context.database().password(), context.database().useSsl(),
+                            context.database().tablePrefix(), context.database().parameters());
+            if (db.isRemoteDriverAvailable()) {
+                return new RemoteSqlPoiStorage(
+                        context.moduleDirectory(),
+                        db,
+                        context.environment().backupManager(),
+                        context.environment().logger());
+            }
+            context.environment().logger().warning(
+                    "POI storage is configured as '" + effective + "', but no MariaDB/MySQL JDBC driver is available; falling back to pois.yaml.");
+        }
+        if ("sqlite".equals(effective)) {
             if (SqlitePoiStorage.isDriverAvailable()) {
                 return new SqlitePoiStorage(
                         context.moduleDirectory(),

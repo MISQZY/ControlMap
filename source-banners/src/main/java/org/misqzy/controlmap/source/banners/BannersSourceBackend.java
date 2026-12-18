@@ -94,8 +94,25 @@ final class BannersSourceBackend implements Listener {
                 context.environment().backupManager(),
                 context.environment().logger());
         BannerMarkerStore store = openStore(context, loaded);
+        List<BannerMarker> loadedMarkers;
+        try {
+            loadedMarkers = store.load();
+        } catch (IOException exception) {
+            if (!(store instanceof BannerStorage)) {
+                context.environment().logger().log(Level.WARNING,
+                        "Could not connect to Banners storage (" + store.displayTarget() + "); falling back to banners.yaml",
+                        exception);
+                store = new BannerStorage(
+                        context.moduleDirectory(),
+                        context.environment().backupManager(),
+                        context.environment().logger());
+                loadedMarkers = store.load();
+            } else {
+                throw exception;
+            }
+        }
         registry.clear();
-        for (BannerMarker marker : store.load()) {
+        for (BannerMarker marker : loadedMarkers) {
             registry.put(marker.id(), marker);
         }
         this.settings = loaded;
@@ -493,7 +510,28 @@ final class BannersSourceBackend implements Listener {
     }
 
     private static BannerMarkerStore openStore(SourceContext context, BannersSettings loaded) {
-        if ("sqlite".equals(loaded.storageBackend())) {
+        String effective = "auto".equals(loaded.storageBackend())
+                ? context.database().type()
+                : loaded.storageBackend();
+        if ("mysql".equals(effective) || "mariadb".equals(effective)) {
+            var db = context.database().isRemoteSql()
+                    ? context.database()
+                    : new org.misqzy.controlmap.core.config.DatabaseSettings(
+                            effective, context.database().host(), context.database().port(),
+                            context.database().database(), context.database().username(),
+                            context.database().password(), context.database().useSsl(),
+                            context.database().tablePrefix(), context.database().parameters());
+            if (db.isRemoteDriverAvailable()) {
+                return new RemoteSqlBannerStorage(
+                        context.moduleDirectory(),
+                        db,
+                        context.environment().backupManager(),
+                        context.environment().logger());
+            }
+            context.environment().logger().warning(
+                    "Banners storage is configured as '" + effective + "', but no MariaDB/MySQL JDBC driver is available; falling back to banners.yaml.");
+        }
+        if ("sqlite".equals(effective)) {
             if (SqliteBannerStorage.isDriverAvailable()) {
                 return new SqliteBannerStorage(
                         context.moduleDirectory(),
